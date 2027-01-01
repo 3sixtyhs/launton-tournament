@@ -182,7 +182,15 @@
 
   // ---------- Fixtures ----------
   const S = window.LYFC_SCHEDULE;
-  let fxSession = '';
+  // The session being worked on is remembered for this browser tab. On a tournament day it starts on today's session.
+  let fxSession = ''; try { fxSession = sessionStorage.getItem('lyfc-admin-session') || ''; } catch (e) { /* private mode */ }
+  const keepSession = () => { try { sessionStorage.setItem('lyfc-admin-session', fxSession); } catch (e) { /* private mode */ } };
+  function pickSession(sessions) {
+    if (sessions.includes(fxSession)) return fxSession;
+    const now = new Date(), parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).formatToParts(now).map((x) => [x.type, x.value]));
+    const today = `${parts.year}-${parts.month}-${parts.day}`, half = Number(parts.hour) >= 12 ? 'PM' : 'AM';
+    return sessions.find((k) => k === today + '|' + half) || sessions.find((k) => k.startsWith(today + '|')) || sessions[0] || '';
+  }
   const timeOf = (ts) => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   const dayLabel = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
   const STAGE = { group: 'Group', cup_qf: 'Cup quarter-final', plate_qf: 'Plate quarter-final', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
@@ -193,7 +201,7 @@
       q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('id,name,club_id,age_group_id,group_id,status,club:clubs(name)').in('age_group_id', AGIDS).eq('status', 'confirmed').order('name')),
       q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
-    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    fxSession = pickSession(sessions);
     const [date, sess] = fxSession.split('|');
     const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
     const agIds = new Set(sAgs.map((a) => a.id));
@@ -261,7 +269,7 @@
         <div class="card table-scroll"><table class="admin fixtures"><thead><tr><th>Ref</th><th>Kick-off</th><th>Pitch</th><th>Age group</th><th>First team</th><th>Second team</th><th></th></tr></thead>
         <tbody>${sMatches.map(matchRow).join('')}</tbody></table></div>` : '<p class="empty">No fixtures for this session yet.</p>'}`;
 
-    document.getElementById('fx-session').addEventListener('change', (e) => { fxSession = e.target.value; viewFixtures().catch(fail); });
+    document.getElementById('fx-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); viewFixtures().catch(fail); });
     document.getElementById('fx-groups').addEventListener('change', async (e) => {
       const sel = e.target.closest('select[data-move]'); if (!sel) return;
       try { await q(db.from('teams').update({ group_id: sel.value ? Number(sel.value) : null }).eq('id', Number(sel.dataset.move))); flash = 'Team moved.'; await viewFixtures(); } catch (err) { fail(err); }
@@ -317,7 +325,7 @@
       q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position').in('age_group_id', AGIDS).eq('status', 'confirmed')),
       q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
-    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    fxSession = pickSession(sessions);
     const [date, sess] = fxSession.split('|');
     const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
     const agIds = new Set(sAgs.map((a) => a.id));
@@ -399,7 +407,7 @@
       const f = document.getElementById('sc-find').value.trim().toLowerCase(), todo = document.getElementById('sc-todo').checked;
       tbody?.querySelectorAll('tr').forEach((tr) => { tr.hidden = (f && !tr.dataset.ref.includes(f)) || (todo && tr.classList.contains('is-final')); });
     };
-    document.getElementById('sc-session').addEventListener('change', (e) => { fxSession = e.target.value; viewScores().catch(fail); });
+    document.getElementById('sc-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); viewScores().catch(fail); });
     document.getElementById('sc-find').addEventListener('input', applyFilter);
     document.getElementById('sc-todo').addEventListener('change', applyFilter);
 
@@ -504,7 +512,7 @@
       q(db.from('team_private').select('team_id,manager_name,mobile')),
       q(db.from('matches').select('*').in('age_group_id', AGIDS).eq('stage', 'group'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
-    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    fxSession = pickSession(sessions);
     const [date, sess] = fxSession.split('|');
     const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
     const contact = Object.fromEntries(priv.map((x) => [x.team_id, x]));
@@ -535,7 +543,7 @@
     const applyFilter = () => { const f = document.getElementById('ci-find').value.trim().toLowerCase(), todo = document.getElementById('ci-todo').checked;
       grid.querySelectorAll('.ci-row').forEach((li) => { li.hidden = (f && !li.dataset.name.includes(f)) || (todo && !li.classList.contains('ci-expected')); });
       grid.querySelectorAll('.ci-card').forEach((c) => { c.hidden = !!c.querySelector('.ci-row') && !c.querySelector('.ci-row:not([hidden])'); }); };
-    document.getElementById('ci-session').addEventListener('change', (e) => { fxSession = e.target.value; viewCheckin().catch(fail); });
+    document.getElementById('ci-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); viewCheckin().catch(fail); });
     document.getElementById('ci-find').addEventListener('input', applyFilter);
     document.getElementById('ci-todo').addEventListener('change', applyFilter);
 
@@ -584,7 +592,7 @@
       q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')), q(db.from('groups').select('*').in('age_group_id', AGIDS)), q(db.from('teams').select('id,name').in('age_group_id', AGIDS)),
       q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id')), q(db.from('sponsors').select('kind,pitch_id,name,status').eq('tournament_id', TID))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
-    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    fxSession = pickSession(sessions);
     const [date, sess] = fxSession.split('|');
     const agIds = new Set(ags.filter((a) => a.match_date === date && a.session === sess).map((a) => a.id));
     const matches = allMatches.filter((m) => agIds.has(m.age_group_id) && m.pitch_id && (!cardPitch || String(m.pitch_id) === cardPitch));
@@ -625,7 +633,7 @@
       </div>
       ${byPitch.length ? byPitch.map((x) => `<section class="pitch-cards"><h2 class="no-print">${esc(x.p.name)} · ${x.list.length} games</h2><div class="card-grid">${x.list.map(card).join('')}</div></section>`).join('')
         : '<p class="empty no-print">No fixtures with a pitch for this session yet.</p>'}`;
-    document.getElementById('cd-session').addEventListener('change', (e) => { fxSession = e.target.value; viewScoreCards().catch(fail); });
+    document.getElementById('cd-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); viewScoreCards().catch(fail); });
     document.getElementById('cd-pitch').addEventListener('change', (e) => { cardPitch = e.target.value; viewScoreCards().catch(fail); });
     document.getElementById('cd-print').addEventListener('click', () => window.print());
   }

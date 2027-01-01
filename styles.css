@@ -183,5 +183,5 @@ ul.team-results button:hover, ul.team-results button:focus-visible { background:
 .badge.res-W { background: #e7f6ed; color: var(--good); } .badge.res-D { background: #eef1f6; color: var(--muted); } .badge.res-L { background: #fef3f2; color: var(--bad); }
 tr.me td { background: #fffbe0; font-weight: 700; }
 
-.badge.off-site { background: #fef3f2; color: var(--bad); border: 1px solid #fecdca; font-size: 0.7rem; margin-left: 6px; }
+.badge.off-site { background: #fef3f2; color: var(--bad); border: 1px solid #fecdca; font-size: 0.65rem; padding: 1px 6px; margin-left: 4px; }
 .match .wo { color: var(--bad); }
