@@ -134,7 +134,8 @@ ul.ci-list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid v
 .late-note { color: #8a6500; font-weight: 700; font-size: 0.85rem; white-space: nowrap; }
 table.rota td { vertical-align: top; }
 table.rota tr.short td { background: #fffdf5; }
-table.rota input[type=time] { min-height: 34px; padding: 2px 6px; width: 108px; }
+table.rota input[type=time] { min-height: 34px; padding: 2px 6px; width: 104px; }
+table.rota td.nowrap { min-width: 260px; }
 .nowrap { white-space: nowrap; }
 ul.vol-people { list-style: none; margin: 0 0 6px; padding: 0; }
 ul.vol-people li { margin: 0 0 2px; }

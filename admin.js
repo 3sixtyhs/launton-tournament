@@ -641,6 +641,7 @@
     const dates = [...new Set(sessions.map((k) => k.split('|')[0]))];
     const who = Object.fromEntries(priv.map((x) => [x.signup_id, x]));
     const hm = (v) => String(v).slice(0, 5), pName = (id) => pitches.find((x) => x.id === id)?.name || '';
+    shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || pName(x.pitch_id).localeCompare(pName(y.pitch_id), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
     const filled = shifts.reduce((n, x) => n + Math.min(x.people.length, x.needed), 0), needed = shifts.reduce((n, x) => n + x.needed, 0);
     const publicUrl = location.origin + location.pathname.replace(/admin\.html$/, '') + '#/volunteer';
     const person = (x, g) => { const w = who[g.id] || {}; return `<li>${esc(w.full_name || g.display_name)}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };

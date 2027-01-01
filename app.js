@@ -536,6 +536,8 @@
     const s = await getSettings();
     const { data: shifts, error } = await db.from('volunteer_shifts').select('*, pitch:pitches(name), people:volunteer_signups(id,display_name)').eq('tournament_id', s.id).order('shift_date').order('start_time').order('role');
     if (error) throw error;
+    // slots people can sign up for first, then the ones the club arranges, each in pitch order
+    shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || String(x.pitch?.name || '').localeCompare(String(y.pitch?.name || ''), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
     const mine = volMine(), days = [...new Set(shifts.map((x) => x.shift_date))];
     const card = (x) => { const left = Math.max(x.needed - x.people.length, 0), isMine = x.people.some((p) => mine[p.id]);
       return `<div class="card vol-card" data-shift="${x.id}">
