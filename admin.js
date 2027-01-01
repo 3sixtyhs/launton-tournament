@@ -498,12 +498,22 @@
         <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC Tournament</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
         <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>Kick-off <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
           <span>${esc(ags.find((a) => a.id === m.age_group_id)?.name)} · ${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || 'Group') : STAGE[m.stage])}</span></div>
-        <table class="sc-teams"><thead><tr><th>Team</th><th>Goals</th><th>Penalties</th></tr></thead><tbody>
-          <tr><td>${esc(teamName(m.home_team_id) || m.home_placeholder || '')}</td><td class="box"></td><td class="box"></td></tr>
-          <tr><td>${esc(teamName(m.away_team_id) || m.away_placeholder || '')}</td><td class="box"></td><td class="box"></td></tr></tbody></table>
-        <p class="sc-note">Penalties: fill in only if a knockout game ends level after extra time, or the control hub asks for a shoot-out.</p>
-        <div class="sc-sign"><span>Referee: ________________________</span><span>Signed: ________________</span></div>
-        <p class="sc-foot">Winning team: take this card to the control hub straight after the game. If it is a draw, the team named first takes it.</p>
+        <div class="sc-score">
+          <div class="sc-score-head"><span>${m.stage === 'group' ? 'Final score' : 'Final score, including any extra time'}</span><span>Goals</span></div>
+          <div class="sc-team"><span class="sc-name">${esc(teamName(m.home_team_id) || m.home_placeholder || '')}</span><span class="sc-goal"></span></div>
+          <div class="sc-team"><span class="sc-name">${esc(teamName(m.away_team_id) || m.away_placeholder || '')}</span><span class="sc-goal"></span></div>
+        </div>
+        ${m.stage === 'group' ? '' : `<div class="sc-pens">
+          <div class="sc-pens-title"><b>Penalties</b> only if still level. Mark each kick &#10003; scored or &#10007; missed.</div>
+          <div class="sc-pens-grid">
+            <span></span><span class="sc-pens-lab three">First 3 kicks</span><span class="sc-pens-lab sd">Sudden death</span><span class="sc-pens-lab">Total</span>
+            ${[m.home_team_id, m.away_team_id].map((id, i) => `<span class="sc-pens-team">${esc(teamName(id) || (i ? m.away_placeholder : m.home_placeholder) || '')}</span>
+            <span class="sc-kicks three">${[1, 2, 3].map((n) => `<i>${n}</i>`).join('')}</span>
+            <span class="sc-kicks sd">${[4, 5, 6, 7].map((n) => `<i>${n}</i>`).join('')}</span>
+            <span class="sc-pens-total"></span>`).join('')}
+          </div>
+        </div>`}
+        <p class="sc-foot">${m.stage === 'group' ? 'Winning team takes this card to the control hub straight after the game. If it is a draw, the team named first takes it.' : 'Winning team takes this card to the control hub straight after the game.'}</p>
       </div>`;
     const byPitch = pitches.map((p) => ({ p, list: matches.filter((m) => m.pitch_id === p.id) })).filter((x) => x.list.length);
     main.innerHTML = `
@@ -514,7 +524,7 @@
           <div class="field"><label>Pitch<select id="cd-pitch"><option value="">All pitches</option>${pitches.map((p) => `<option value="${p.id}" ${String(p.id) === cardPitch ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
           <button class="btn" id="cd-print" type="button" ${matches.length ? '' : 'disabled'}>Print ${matches.length} score cards</button>
         </div>
-        <p class="small">Cards are grouped by pitch, in kick-off order, six to an A4 page. Each pitch starts on a new page. Knockout cards show who qualifies (for example "Winner Group A") until the tables are confirmed, so print those again afterwards if you want team names on them.</p>
+        <p class="small">Cards are grouped by pitch, in kick-off order, six to an A4 page. Each pitch starts on a new page. Knockout cards have a penalty shoot-out grid (three kicks each, then sudden death) and show who qualifies (for example "Winner Group A") until the tables are confirmed, so print those again afterwards if you want team names on them.</p>
       </div>
       ${byPitch.length ? byPitch.map((x) => `<section class="pitch-cards"><h2 class="no-print">${esc(x.p.name)} · ${x.list.length} games</h2><div class="card-grid">${x.list.map(card).join('')}</div></section>`).join('')
         : '<p class="empty no-print">No fixtures with a pitch for this session yet.</p>'}`;
