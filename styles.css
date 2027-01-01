@@ -138,3 +138,10 @@ ul.avail li:last-child { border-bottom: 0; }
 a.btn { display: inline-block; text-decoration: none; line-height: 24px; }
 
 [hidden] { display: none !important; }
+
+.crest { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.02em; vertical-align: middle; flex: none; object-fit: contain; }
+img.crest { border-radius: 0; }
+.crest.empty { background: transparent; }
+.team-cell { white-space: nowrap; }
+.team-cell .crest { margin-right: 8px; }
+.match .home .crest { margin-left: 8px; } .match .away .crest { margin-right: 8px; }

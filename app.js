@@ -19,12 +19,28 @@
   const getSettings = () => load('settings', () => db.from('tournament_settings').select('*').single());
   const getAgeGroups = () => load('age_groups', () => db.from('age_groups').select('*').order('sort_order'));
   const getGroups = () => load('groups', () => db.from('groups').select('*').order('sort_order'));
-  const getTeams = () => load('teams', () => db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position'));
+  const getTeams = () => load('teams', () => db.from('teams').select('id,name,club_id,age_group_id,group_id,status,manual_rank,final_position'));
   const getFees = () => load('fees', () => db.from('fee_tiers').select('*').order('valid_until'));
   const getStandings = () => load('standings', () => db.from('standings').select('*'));
   const getMatches = () => load('matches', () => db.from('matches')
     .select('*, home:teams!matches_home_team_id_fkey(name), away:teams!matches_away_team_id_fkey(name), pitch:pitches(name), grp:groups(name)')
     .order('kickoff', { nullsFirst: false }).order('id'));
+  const getClubs = () => load('clubs', () => db.from('clubs').select('id,name,logo_url,badge_colour'));
+  // Club badge: the club's own logo if it has one, otherwise initials on the club colour
+  const initials = (name) => { const w = String(name || '').replace(/&/g, ' ').replace(/\b(FC|AFC|Youth)\b/gi, ' ').trim().split(/\s+/).filter(Boolean);
+    return (w.length === 1 ? w[0].slice(0, 3) : w.map((x) => x[0]).join('').slice(0, 3)).toUpperCase(); };
+  const isLight = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return false; const n = parseInt(m[1], 16);
+    return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 170; };
+  const imgPath = (u) => (/^(?!.*\.\.)[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(u || '') ? u : safeUrl(u));
+  function crestMaker(teams, clubs) {
+    const clubOf = {}; clubs.forEach((c) => { clubOf[c.id] = c; });
+    const byTeam = {}; teams.forEach((t) => { byTeam[t.id] = clubOf[t.club_id]; });
+    return (teamId) => { const c = byTeam[teamId]; if (!c) return '<span class="crest empty" aria-hidden="true"></span>';
+      const logo = imgPath(c.logo_url);
+      if (logo) return `<img class="crest" src="${esc(logo)}" alt="" loading="lazy">`;
+      const col = /^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776';
+      return `<span class="crest" style="background:${col};color:${isLight(col) ? '#14202e' : '#fff'}" aria-hidden="true">${esc(initials(c.name))}</span>`; };
+  }
   const getSponsors = () => load('sponsors', () => db.from('sponsors').select('*').order('sort_order').order('id'));
   const getPitches = () => load('pitches', () => db.from('pitches').select('*').order('sort_order'));
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
@@ -138,7 +154,8 @@
 
   // ---------- Fixtures ----------
   async function viewFixtures() {
-    const [ags, matches, sponsors] = await Promise.all([getAgeGroups(), getMatches(), getSponsors()]);
+    const [ags, matches, sponsors, teams, clubs] = await Promise.all([getAgeGroups(), getMatches(), getSponsors(), getTeams(), getClubs()]);
+    const crest = crestMaker(teams, clubs);
     const pitchSponsor = {}; sponsors.forEach((sp) => { if (sp.kind === 'pitch' && sp.name) pitchSponsor[sp.pitch_id] = sp.name; });
     const id = pickedAge(ags);
     const list = matches.filter((m) => m.age_group_id === id);
@@ -147,9 +164,9 @@
       const pens = done && m.home_pens != null && m.away_pens != null ? ` (${m.home_pens}–${m.away_pens} pens)` : '';
       return `<div class="match">
         <span class="time">${m.kickoff ? fmtTime(m.kickoff) : 'TBC'}</span>
-        <span class="home">${esc(m.home?.name || m.home_placeholder || 'To be decided')}</span>
+        <span class="home">${esc(m.home?.name || m.home_placeholder || 'To be decided')}${m.home_team_id ? crest(m.home_team_id) : ''}</span>
         <span class="score">${done ? `${m.home_score} – ${m.away_score}` : 'v'}</span>
-        <span class="away">${esc(m.away?.name || m.away_placeholder || 'To be decided')}</span>
+        <span class="away">${m.away_team_id ? crest(m.away_team_id) : ''}${esc(m.away?.name || m.away_placeholder || 'To be decided')}</span>
         <span class="meta">${m.match_code ? '<strong>' + esc(m.match_code) + '</strong> · ' : ''}${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}</span>
       </div>`;
     };
@@ -165,7 +182,8 @@
   // ---------- Tables ----------
   async function viewTables() {
     delete cache.teams;
-    const [ags, groups, teams, matches, s] = await Promise.all([getAgeGroups(), getGroups(), getTeams(), getMatches(), getSettings()]);
+    const [ags, groups, teams, matches, s, clubs] = await Promise.all([getAgeGroups(), getGroups(), getTeams(), getMatches(), getSettings(), getClubs()]);
+    const crest = crestMaker(teams, clubs);
     const sd = s.points_score_draw ?? s.points_draw;
     const tables = window.LYFC_STANDINGS.computeTables(teams.filter((t) => t.status === 'confirmed' && t.group_id), matches, s);
     const id = pickedAge(ags);
@@ -178,7 +196,7 @@
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
         <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}">
-          <td class="pos">${i + 1}</td><td>${esc(r.team_name)}</td>
+          <td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}</td>
           <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td>
           <td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td>
           <td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div></div>`;
