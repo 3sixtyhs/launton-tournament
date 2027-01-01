@@ -110,7 +110,13 @@ window.LYFC_CONTENT = {
     </ul></div>
     <h2>Points and league positions</h2>
     <div class="card">
-      <p>${s.points_win} points for a win and ${s.points_draw} point for a draw. If teams finish level on points, positions are decided in this order:</p>
+      <ul>
+        <li><strong>Win:</strong> ${s.points_win} points</li>
+        <li><strong>Scoring draw</strong> (1-1, 2-2 and so on): ${s.points_score_draw} points each</li>
+        <li><strong>Goalless draw</strong> (0-0): ${s.points_draw} point each</li>
+        <li><strong>Defeat:</strong> 0 points</li>
+      </ul>
+      <p>If teams finish level on points, positions are decided in this order:</p>
       <ol>
         <li>Head-to-head result between the tied teams (a mini-league of the games between them if three or more are tied)</li>
         <li>Goal difference</li><li>Goals scored</li><li>Fewest goals conceded</li>

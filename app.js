@@ -72,7 +72,7 @@
         <ul>
           <li>All age groups play six-a-side, in groups of six teams.</li>
           <li>Group games last ${s.group_match_mins} minutes. Semi-finals and finals last ${s.knockout_match_mins} minutes.</li>
-          <li>A win is worth ${s.points_win} points and a draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded.</li>
+          <li>A win is worth ${s.points_win} points, a scoring draw ${s.points_score_draw} and a 0-0 draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded.</li>
           <li>After the group games, teams go into a Cup or a Plate competition, each with semi-finals and a final.</li>
           <li>Academy, development centre, JPL and MJPL teams are not eligible to enter.</li>
           <li><a href="#/rules">Read the full tournament rules</a> and the <a href="#/refunds">refund policy</a>.</li>
@@ -153,7 +153,8 @@
 
   // ---------- Tables ----------
   async function viewTables() {
-    const [ags, groups, standings, matches] = await Promise.all([getAgeGroups(), getGroups(), getStandings(), getMatches()]);
+    const [ags, groups, standings, matches, s] = await Promise.all([getAgeGroups(), getGroups(), getStandings(), getMatches(), getSettings()]);
+    const sd = s.points_score_draw ?? s.points_draw;
     // Points, then head to head among the tied teams (mini-league), then goal difference, goals scored, fewest conceded
     const orderGroup = (rows) => {
       const byPts = {};
@@ -166,9 +167,10 @@
         matches.forEach((m) => {
           if (m.stage !== 'group' || m.status !== 'final' || m.home_score == null || m.away_score == null) return;
           if (!ids.has(m.home_team_id) || !ids.has(m.away_team_id)) return;
-          if (m.home_score > m.away_score) mini[m.home_team_id] += 3;
-          else if (m.home_score < m.away_score) mini[m.away_team_id] += 3;
-          else { mini[m.home_team_id] += 1; mini[m.away_team_id] += 1; }
+          const draw = m.home_score > 0 ? sd : s.points_draw;
+          if (m.home_score > m.away_score) mini[m.home_team_id] += s.points_win;
+          else if (m.home_score < m.away_score) mini[m.away_team_id] += s.points_win;
+          else { mini[m.home_team_id] += draw; mini[m.away_team_id] += draw; }
         });
       });
       return rows.slice().sort((a, b) => b.points - a.points || mini[b.team_id] - mini[a.team_id]
@@ -199,6 +201,7 @@
       ${agePicker(ags, id)}
       <div class="grid cols-2">${gs.map(table).join('')}</div>
       <p class="small" style="margin-top:12px">${esc(ag ? ag.name + ': ' : '')}${rule}</p>
+      <p class="small">Points: ${s.points_win} for a win, ${sd} for a scoring draw, ${s.points_draw} for a 0-0 draw.</p>
       <div class="legend"><span><span class="key cup"></span>Cup place</span>${twoGroups ? '<span><span class="key plate"></span>Plate place</span>' : ''}</div>`;
     bindPicker(viewTables);
   }
