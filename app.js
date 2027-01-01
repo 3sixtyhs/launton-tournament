@@ -148,7 +148,7 @@
         <span class="home">${esc(m.home?.name || m.home_placeholder || 'To be decided')}</span>
         <span class="score">${done ? `${m.home_score} – ${m.away_score}` : 'v'}</span>
         <span class="away">${esc(m.away?.name || m.away_placeholder || 'To be decided')}</span>
-        <span class="meta">${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}</span>
+        <span class="meta">${m.match_code ? '<strong>' + esc(m.match_code) + '</strong> · ' : ''}${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}</span>
       </div>`;
     };
     main.innerHTML = `

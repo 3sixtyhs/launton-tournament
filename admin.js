@@ -205,6 +205,7 @@
     const matchRow = (m) => {
       const ts = teams.filter((t) => t.age_group_id === m.age_group_id);
       return `<tr data-id="${m.id}">
+        <td><strong>${esc(m.match_code || '')}</strong></td>
         <td><input type="time" name="time" value="${m.kickoff ? timeOf(m.kickoff) : ''}" aria-label="Kick-off"></td>
         <td><select name="pitch" aria-label="Pitch"><option value="">No pitch</option>${opts(pitches, m.pitch_id, 'name')}</select></td>
         <td>${esc(ags.find((a) => a.id === m.age_group_id)?.name)}<br><span class="small">${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || '') : STAGE[m.stage])}${m.manually_edited ? ' · changed by hand' : ''}</span></td>
@@ -229,7 +230,7 @@
       ${clashes.length ? `<p class="error" style="margin-top:12px">Two games share a pitch and time: ${esc([...new Set(clashes)].join('; '))}.</p>` : ''}
       <h2>3. Check and change</h2>
       ${sMatches.length ? `<p class="small">${sMatches.length} games. Change a time, pitch or team, then press Save on that row.</p>
-        <div class="card table-scroll"><table class="admin fixtures"><thead><tr><th>Kick-off</th><th>Pitch</th><th>Age group</th><th>First team</th><th>Second team</th><th></th></tr></thead>
+        <div class="card table-scroll"><table class="admin fixtures"><thead><tr><th>Ref</th><th>Kick-off</th><th>Pitch</th><th>Age group</th><th>First team</th><th>Second team</th><th></th></tr></thead>
         <tbody>${sMatches.map(matchRow).join('')}</tbody></table></div>` : '<p class="empty">No fixtures for this session yet.</p>'}`;
 
     document.getElementById('fx-session').addEventListener('change', (e) => { fxSession = e.target.value; viewFixtures().catch(fail); });
@@ -253,7 +254,7 @@
       if (sMatches.length && !armed(e.currentTarget)) return;
       try {
         const input = { date, start: String(s[sess === 'AM' ? 'am_start' : 'pm_start']).slice(0, 5), settings: s, pitchIds: pitches.map((p) => p.id),
-          ageGroups: sAgs.map((a) => ({ id: a.id, name: a.name, groups: groups.filter((g) => g.age_group_id === a.id)
+          ageGroups: sAgs.map((a) => ({ id: a.id, name: a.name, code: (a.gender === 'girls' ? 'G' : 'B') + 'U' + a.age, groups: groups.filter((g) => g.age_group_id === a.id)
             .map((g) => ({ id: g.id, name: g.name, teamIds: teams.filter((t) => t.group_id === g.id).map((t) => t.id) })) })) };
         const built = S.buildSession(input);
         if (!built.rows.length) return alertBox('There are no drawn groups with at least two teams in this session yet. Draw the groups first.');

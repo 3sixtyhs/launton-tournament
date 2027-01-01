@@ -85,13 +85,20 @@
       if (g.teamIds.length < 2) return;
       const p = gi++ % P;
       orderMatches(roundRobin(g.teamIds)).forEach(([home, away], i) => {
-        rows.push({ age_group_id: ag.id, stage: 'group', group_id: g.id, match_code: `${g.name.replace('Group ', '')}${i + 1}`,
+        rows.push({ age_group_id: ag.id, stage: 'group', group_id: g.id, match_code: null,
           home_team_id: home, away_team_id: away, home_placeholder: null, away_placeholder: null,
           pitch_id: input.pitchIds[p], kickoff: at(pitchNext[p]), duration_mins: s.group_match_mins });
         pitchNext[p] += s.group_match_mins + s.gap_mins;
       });
     }));
     const groupEnd = Math.max(0, ...pitchNext) - (rows.length ? s.gap_mins : 0);
+    // Game references: age group code plus a running number in kick-off order, for example BU12-07
+    const codeOf = (ag) => ag.code || String(ag.name).replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 6);
+    input.ageGroups.forEach((ag) => {
+      const order = input.pitchIds;
+      rows.filter((m) => m.age_group_id === ag.id).sort((a, b) => a.kickoff.localeCompare(b.kickoff) || order.indexOf(a.pitch_id) - order.indexOf(b.pitch_id))
+        .forEach((m, i) => { m.match_code = `${codeOf(ag)}-${String(i + 1).padStart(2, '0')}`; });
+    });
 
     const semis = [], finals = [];
     input.ageGroups.forEach((ag) => {
@@ -113,7 +120,7 @@
     });
     const slot = s.knockout_match_mins + s.gap_mins;
     const place = (list, startMins) => {
-      list.forEach((k, i) => rows.push({ age_group_id: k.ag.id, stage: k.stage, group_id: null, match_code: k.code,
+      list.forEach((k, i) => rows.push({ age_group_id: k.ag.id, stage: k.stage, group_id: null, match_code: `${codeOf(k.ag)}-${k.code}`,
         home_team_id: null, away_team_id: null, home_placeholder: k.m[0], away_placeholder: k.m[1],
         pitch_id: input.pitchIds[i % P], kickoff: at(startMins + Math.floor(i / P) * slot), duration_mins: s.knockout_match_mins }));
       return list.length ? startMins + Math.ceil(list.length / P) * slot - s.gap_mins : startMins;
