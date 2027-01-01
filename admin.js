@@ -774,6 +774,44 @@
     });
   }
 
+  // ---------- Problem reports from the public ----------
+  const PROBLEM = { parking: 'Parking', toilets: 'Toilets', behaviour: 'Behaviour', first_aid: 'First aid', litter: 'Litter or spillage', pitch: 'Pitch or equipment', other: 'Something else' };
+  let reportTimer = null, reportsShowAll = false;
+  async function viewReports() {
+    const list = await q(db.from('problem_reports').select('*').eq('tournament_id', TID).order('created_at', { ascending: false }).limit(300));
+    const open = list.filter((r) => r.status !== 'resolved'), shown = reportsShowAll ? list : open;
+    const ago = (ts) => { const n = Math.round((Date.now() - new Date(ts)) / 60000); return n < 1 ? 'just now' : n < 60 ? n + ' min ago' : timeOf(ts) + ', ' + dayLabel(londonDate(new Date(ts))); };
+    const card = (r) => `<div class="card report r-${r.status} ${['first_aid', 'behaviour'].includes(r.category) && r.status === 'open' ? 'urgent' : ''}" data-id="${r.id}">
+        <div class="ag-head"><h3>${esc(PROBLEM[r.category] || r.category)}${r.location ? ' · ' + esc(r.location) : ''}</h3><span class="badge ${r.status === 'open' ? 'low' : r.status === 'in_hand' ? 'waiting_list' : 'confirmed'}">${r.status === 'open' ? 'New' : r.status === 'in_hand' ? 'Someone is on it' : 'Sorted'}</span></div>
+        <p class="small" style="margin:2px 0 8px">${esc(ago(r.created_at))}${r.reporter_name || r.reporter_mobile ? ' · from ' + esc([r.reporter_name, r.reporter_mobile].filter(Boolean).join(', ')) : ' · no name left'}</p>
+        ${r.details ? `<p style="margin:0 0 10px;white-space:pre-wrap">${esc(r.details)}</p>` : ''}
+        <div class="report-actions"><input name="note" maxlength="300" placeholder="Note, for example who has gone" value="${esc(r.admin_note || '')}" aria-label="Note">
+          <div class="actions">${r.status === 'open' ? '<button class="primary" data-act="in_hand">Someone is on it</button>' : ''}${r.status !== 'resolved' ? '<button data-act="resolved">Sorted</button>' : '<button data-act="open">Reopen</button>'}<button data-act="note">Save note</button></div></div></div>`;
+    main.innerHTML = `
+      <h1>Problem reports</h1>${notice()}
+      <p class="lede">Problems sent in from the public site. New ones appear here within 30 seconds, and the menu shows how many are waiting.</p>
+      <div class="ci-stats"><span class="stat ${list.filter((r) => r.status === 'open').length ? 'bad' : ''}"><b>${list.filter((r) => r.status === 'open').length}</b> new</span><span class="stat"><b>${list.filter((r) => r.status === 'in_hand').length}</b> being dealt with</span><span class="stat"><b>${list.filter((r) => r.status === 'resolved').length}</b> sorted</span>
+        <label class="check" style="margin:0 0 0 auto"><input type="checkbox" id="rep-all" ${reportsShowAll ? 'checked' : ''}> Show sorted ones too</label></div>
+      <div class="live-grid">${shown.map(card).join('') || '<p class="empty">Nothing waiting. </p>'}</div>`;
+    document.getElementById('rep-all').addEventListener('change', (e) => { reportsShowAll = e.target.checked; viewReports().catch(fail); });
+    main.querySelector('.live-grid').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const el = btn.closest('.report'), note = el.querySelector('[name=note]').value.trim() || null, act = btn.dataset.act;
+      try { await q(db.from('problem_reports').update({ admin_note: note, ...(act === 'note' ? {} : { status: act }), updated_at: new Date().toISOString() }).eq('id', Number(el.dataset.id)));
+        await viewReports(); pollReports(); } catch (err) { fail(err); }
+    });
+    clearInterval(reportTimer);
+    reportTimer = setInterval(() => { if (location.hash !== '#/reports') return clearInterval(reportTimer); if (!document.activeElement || document.activeElement.name !== 'note') viewReports().catch(() => {}); }, 30000);
+  }
+  // The menu shows how many new reports are waiting, whichever page the hub is on
+  async function pollReports() {
+    if (nav.hidden || !TID) return;
+    const { count, error } = await db.from('problem_reports').select('id', { count: 'exact', head: true }).eq('tournament_id', TID).eq('status', 'open');
+    const link = nav.querySelector('a[data-route=reports]'); if (error || !link) return;
+    link.textContent = count ? `Reports (${count})` : 'Reports'; link.classList.toggle('alert', !!count);
+  }
+  setInterval(() => { pollReports().catch(() => {}); }, 30000);
+
   // ---------- Score cards (print) ----------
   let cardPitch = '';
   async function viewScoreCards() {
@@ -1024,13 +1062,13 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
     nav.querySelectorAll('a').forEach((a) => { if (a.dataset.route === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     main.innerHTML = '<p class="loading">Loading…</p>';
-    try { await loadYear(); await (routes[key] || viewEntries)(); } catch (e) { console.error(e); main.innerHTML = '<p class="error">Sorry, that page could not be loaded. Please refresh.</p>'; }
+    try { await loadYear(); pollReports().catch(() => {}); await (routes[key] || viewEntries)(); } catch (e) { console.error(e); main.innerHTML = '<p class="error">Sorry, that page could not be loaded. Please refresh.</p>'; }
   }
   window.addEventListener('hashchange', route);
   document.getElementById('admin-year').addEventListener('change', (e) => { sessionStorage.setItem('lyfc-admin-year', e.target.value); fxSession = ''; route(); });

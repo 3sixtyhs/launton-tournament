@@ -226,3 +226,11 @@ nav a.cta { order: 9; }
 .vol-card .error { margin: 0; }
 .badge-pick { display: flex; align-items: center; gap: 12px; }
 .badge-pick img { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+
+.problem-pick { border: 0; padding: 0; margin: 0 0 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 8px; }
+.problem-pick legend { font-weight: 700; margin-bottom: 8px; padding: 0; }
+.problem { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; cursor: pointer; background: #fff; }
+.problem:has(input:checked) { border-color: var(--brand); box-shadow: 0 0 0 2px var(--accent); }
+.problem input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
+.problem .small { display: block; }
+textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }

@@ -80,7 +80,7 @@
     return `<section class="today">
       <h1>Today at the tournament</h1>
       <p class="lede">${esc(fmtDate(day))}${names('AM') ? ` · Morning: ${esc(names('AM'))}` : ''}${names('PM') ? ` · Afternoon: ${esc(names('PM'))}` : ''}</p>
-      <div class="today-actions"><a class="btn" href="#/my-team">My team</a><a class="btn secondary" href="#/fixtures">Fixtures</a><a class="btn secondary" href="#/tables">Tables</a></div>
+      <div class="today-actions"><a class="btn" href="#/my-team">My team</a><a class="btn secondary" href="#/fixtures">Fixtures</a><a class="btn secondary" href="#/tables">Tables</a><a class="btn secondary" href="#/report">Report a problem</a></div>
       ${myNext ? `<div class="card mine"><strong>Your next game:</strong> ${fmtTime(myNext.kickoff)} on ${esc(myNext.pitch?.name || 'pitch to be confirmed')} · ${sides(myNext)} <a href="#/my-team">See all</a></div>` : ''}
       ${rows ? `<h2>On the pitches</h2><div class="card table-scroll"><table><thead><tr><th>Pitch</th><th>Now</th><th>Next</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="card"><p>Fixtures for today have not been published yet.</p></div>'}
       ${map ? `<h2>Where to go</h2><div class="card">${map}<p class="small" style="margin:8px 0 0">Register at the control hub when you arrive.</p></div>` : ''}
@@ -582,12 +582,50 @@
     };
   }
 
+  // ---------- Report a problem ----------
+  const PROBLEMS = [['parking', 'Parking', 'A badly parked or blocked car'], ['toilets', 'Toilets', 'Blocked, out of paper or needs cleaning'], ['behaviour', 'Behaviour', 'Abusive or aggressive behaviour'],
+    ['first_aid', 'First aid', 'Someone is hurt or unwell'], ['litter', 'Litter or spillage', 'Something needs clearing up'], ['pitch', 'Pitch or equipment', 'A goal, net or pitch problem'], ['other', 'Something else', 'Anything else we should know']];
+  async function viewReport() {
+    const pitches = await getPitches();
+    main.innerHTML = `
+      <h1>Report a problem</h1>
+      <p class="lede">Tell the control hub and we will send someone. It takes less than a minute.</p>
+      <div class="error" style="margin-bottom:14px"><strong>In an emergency call 999.</strong> If someone needs first aid, also send somebody straight to the control hub.</div>
+      <form id="report" class="card form" novalidate>
+        <fieldset class="problem-pick"><legend>What is the problem?</legend>
+          ${PROBLEMS.map(([v, t, d]) => `<label class="problem"><input type="radio" name="category" value="${v}" required><span><strong>${t}</strong><span class="small">${d}</span></span></label>`).join('')}</fieldset>
+        <div class="field"><label>Where?<select name="location"><option value="">Choose a place</option>${pitches.map((p) => `<option>${esc(p.name)}</option>`).join('')}<option>Car park</option><option>Toilets</option><option>Food and drink area</option><option>Control hub</option><option>Somewhere else</option></select></label></div>
+        <div class="field"><label>What is happening?<textarea name="details" rows="3" maxlength="1000" placeholder="For example, a blue van is blocking the gate"></textarea></label></div>
+        <div class="two">
+          <div class="field"><label>Your name (optional)<input name="name" maxlength="80" autocomplete="name"></label></div>
+          <div class="field"><label>Mobile (optional)<input name="mobile" type="tel" maxlength="20" autocomplete="tel"></label></div>
+        </div>
+        <p class="error" id="rerr" hidden role="alert"></p>
+        <button type="submit" class="btn">Send to the control hub</button>
+        <p class="small">Reports are seen only by the tournament organisers. Leave your number if you are happy for us to call you.</p>
+      </form>`;
+    const form = document.getElementById('report'), err = document.getElementById('rerr');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault(); err.hidden = true;
+      const fd = new FormData(form), btn = form.querySelector('button[type=submit]');
+      if (!fd.get('category')) { err.textContent = 'Please choose what the problem is.'; err.hidden = false; return; }
+      btn.disabled = true;
+      const { error } = await db.rpc('report_problem', { p_category: fd.get('category'), p_location: fd.get('location'), p_details: fd.get('details'), p_name: fd.get('name'), p_mobile: fd.get('mobile') });
+      if (error) { err.textContent = error.code === 'P0001' ? error.message : 'Sorry, that did not send. Please tell the control hub in person.'; err.hidden = false; btn.disabled = false; return; }
+      main.innerHTML = `<h1>Thank you</h1><div class="card"><p><strong>Your report has gone to the control hub.</strong></p>
+        <p>${fd.get('category') === 'first_aid' ? 'If you have not already, send someone to the control hub now, and call 999 if it is serious.' : fd.get('category') === 'behaviour' ? 'If anyone is in danger, come to the control hub straight away or call 999.' : 'Someone will look at it as soon as they can.'}</p>
+        <p><a class="btn" href="#/">Back to the tournament</a> <a class="btn secondary" href="#/report" id="again">Report something else</a></p></div>`;
+      document.getElementById('again').addEventListener('click', (ev) => { ev.preventDefault(); viewReport(); });
+      window.scrollTo(0, 0);
+    });
+  }
+
   // ---------- Rules and refunds ----------
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
   async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
