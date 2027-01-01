@@ -171,3 +171,11 @@ ul.vol-people li.small { background: none; border: 0; padding: 3px 0; }
 .add-person input:not([type=checkbox]) { min-height: 38px; padding: 4px 10px; width: 170px; }
 .add-person button { min-height: 38px; }
 @media (max-width: 900px) { .rota-row { grid-template-columns: 1fr 1fr; } .r-job { grid-column: 1 / -1; } .rota-row .actions { justify-content: flex-start; } }
+
+.r-cover { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
+.r-cover .cov { flex: 0 0 240px; margin: 0; }
+.cov { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; background: var(--line); }
+.cov span { display: block; min-width: 4px; }
+.cov .ok { background: var(--good); } .cov .part { background: #f2c94c; } .cov .none { background: #e5484d; }
+.add-person input[type=time] { width: 112px; }
+@media print { .cov span { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

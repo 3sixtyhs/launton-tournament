@@ -531,33 +531,54 @@
   }
 
   // ---------- Volunteer rota ----------
+  // Cover for a rota slot in half-hour steps: [{from, to, count}] with neighbouring steps of the same count joined up
+  const tMins = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+  const tText = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+  function coverage(x) {
+    const s = tMins(x.start_time), e = tMins(x.end_time), segs = [];
+    for (let t = s; t < e; t += 30) { const to = Math.min(t + 30, e);
+      const c = x.people.filter((g) => tMins(g.from_time || x.start_time) <= t && tMins(g.to_time || x.end_time) >= to).length, last = segs[segs.length - 1];
+      if (last && last.count === c) last.to = to; else segs.push({ from: t, to, count: c }); }
+    return segs;
+  }
+  const coverBar = (x) => `<div class="cov" role="img" aria-label="Cover through the slot">${coverage(x).map((g) => `<span class="${g.count >= x.needed ? 'ok' : g.count ? 'part' : 'none'}" style="flex:${g.to - g.from}" title="${tText(g.from)} to ${tText(g.to)}: ${g.count} of ${x.needed}"></span>`).join('')}</div>`;
+  const gaps = (x) => coverage(x).filter((g) => g.count < x.needed);
+  const hoursOf = (x, g) => (tMins(g.from_time || x.start_time) === tMins(x.start_time) && tMins(g.to_time || x.end_time) === tMins(x.end_time) ? '' : `${tText(tMins(g.from_time || x.start_time))} to ${tText(tMins(g.to_time || x.end_time))}`);
   const volMine = () => { try { return JSON.parse(store.get('lyfc-volunteer') || '{}'); } catch (e) { return {}; } };
   async function viewVolunteer(openShift) {
     const s = await getSettings();
-    const { data: shifts, error } = await db.from('volunteer_shifts').select('*, pitch:pitches!volunteer_shifts_pitch_id_fkey(name), pitch2:pitches!volunteer_shifts_pitch_id_2_fkey(name), people:volunteer_signups(id,display_name)').eq('tournament_id', s.id).order('shift_date').order('start_time').order('role');
+    const { data: shifts, error } = await db.from('volunteer_shifts').select('*, pitch:pitches!volunteer_shifts_pitch_id_fkey(name), pitch2:pitches!volunteer_shifts_pitch_id_2_fkey(name), people:volunteer_signups(id,display_name,from_time,to_time)').eq('tournament_id', s.id).order('shift_date').order('start_time').order('role');
     if (error) throw error;
     // slots people can sign up for first, then the ones the club arranges, each in pitch order
     shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || String(x.pitch?.name || '').localeCompare(String(y.pitch?.name || ''), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
     const mine = volMine(), days = [...new Set(shifts.map((x) => x.shift_date))];
-    const card = (x) => { const left = Math.max(x.needed - x.people.length, 0), isMine = x.people.some((p) => mine[p.id]);
+    const timeOpts = (x, sel) => { const out = []; for (let t = tMins(x.start_time); t <= tMins(x.end_time); t += 30) out.push(`<option ${t === sel ? 'selected' : ''}>${tText(t)}</option>`); if ((tMins(x.end_time) - tMins(x.start_time)) % 30) out.push(`<option ${tMins(x.end_time) === sel ? 'selected' : ''}>${tText(tMins(x.end_time))}</option>`); return out.join(''); };
+    const card = (x) => { const need = gaps(x), isMine = x.people.some((p) => mine[p.id]), firstGap = need[0];
       return `<div class="card vol-card" data-shift="${x.id}">
         <h3>${esc(x.role)}${x.pitch ? ' · ' + esc(x.pitch.name) + (x.pitch2 ? ' and ' + esc(x.pitch2.name.replace(/^Pitch\s*/i, '')) : '') : ''}</h3>
-        <div class="when">${hhmm(x.start_time)} to ${hhmm(x.end_time)}</div>
+        <div class="when">${hhmm(x.start_time)} to ${hhmm(x.end_time)} · ${x.needed} ${x.needed === 1 ? 'person' : 'people'} at a time</div>
         ${x.notes ? `<p class="small" style="margin:4px 0 0">${esc(x.notes)}</p>` : ''}
-        <ul class="vol-names">${x.people.map((p) => `<li class="${mine[p.id] ? 'me' : ''}">${esc(p.display_name)}${mine[p.id] ? ' (you)' : ''}</li>`).join('')}${Array.from({ length: left }, () => '<li class="gap">Needed</li>').join('')}</ul>
+        ${coverBar(x)}
+        ${need.length ? `<p class="small need-line"><strong>Still needed:</strong> ${need.map((g) => `${tText(g.from)} to ${tText(g.to)} (${x.needed - g.count} more)`).join(', ')}</p>` : '<p class="small need-line"><strong>Fully covered. Thank you.</strong></p>'}
+        ${x.people.length ? `<ul class="vol-names">${x.people.map((p) => `<li class="${mine[p.id] ? 'me' : ''}">${esc(p.display_name)}${mine[p.id] ? ' (you)' : ''}${hoursOf(x, p) ? ` <span class="small">${hoursOf(x, p)}</span>` : ''}</li>`).join('')}</ul>` : ''}
         ${isMine ? `<p class="small"><strong>You are signed up. Thank you.</strong> <button type="button" class="link" data-cancel="${x.people.find((p) => mine[p.id]).id}" style="padding:0;margin:0">Take my name off</button></p>`
           : !x.open_signup ? '<p class="small">Arranged by the club.</p>'
-          : left === 0 ? '<span class="badge full">Full, thank you</span>'
-          : openShift === x.id ? `<form novalidate><div class="field"><label>Your name<input name="name" required maxlength="80" autocomplete="name"></label></div>
+          : !need.length ? ''
+          : openShift === x.id ? `<form novalidate>
+              <div class="two"><div class="field"><label>I can help from<select name="from">${timeOpts(x, firstGap.from)}</select></label></div>
+                <div class="field"><label>Until<select name="to">${timeOpts(x, need[need.length - 1].to)}</select></label></div></div>
+              <p class="small" style="margin:0">Do the whole slot or just part of it. Any time you can give helps.</p>
+              <div class="field"><label>Your name<input name="name" required maxlength="80" autocomplete="name"></label></div>
               <div class="field"><label>Mobile number<input name="mobile" type="tel" required maxlength="20" autocomplete="tel"></label></div>
               <div class="field"><label>Email (optional)<input name="email" type="email" maxlength="120" autocomplete="email"></label></div>
               <p class="error" hidden role="alert"></p><button type="submit" class="btn">Put my name down</button>
               <p class="small" style="margin:0">Only your first name and initial is shown on this page. Your number is seen by the organisers only.</p></form>`
-          : `<button type="button" class="btn" data-open="${x.id}">I can help · ${left} ${left === 1 ? 'place' : 'places'} left</button>`}
+          : `<button type="button" class="btn" data-open="${x.id}">I can help</button>`}
       </div>`; };
     main.innerHTML = `
       <h1>Volunteer at the tournament</h1>
-      <p class="lede">The tournament is run by volunteers. Pick a slot that suits you and put your name down. Thank you.</p>
+      <p class="lede">The tournament is run by volunteers. Each job below shows the hours we need covered. Pick one and choose the hours you can do, whether that is the whole slot or just part of it. Thank you.</p>
+      <p class="small cov-key"><span class="cov"><span class="ok" style="flex:1"></span></span> covered <span class="cov"><span class="part" style="flex:1"></span></span> more help needed <span class="cov"><span class="none" style="flex:1"></span></span> nobody yet</p>
       ${shifts.length ? days.map((d) => `<section class="vol-day"><h2>${esc(fmtDate(d))}</h2><div class="vol-grid">${shifts.filter((x) => x.shift_date === d).map(card).join('')}</div></section>`).join('')
         : '<p class="empty">The volunteer rota has not been published yet. Please check back soon.</p>'}
       <p class="small" style="margin-top:16px">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
@@ -574,8 +595,10 @@
       e.preventDefault();
       const err = form.querySelector('.error'), btn = form.querySelector('button[type=submit]'); err.hidden = true;
       if (!form.checkValidity()) { form.reportValidity(); return; }
-      const fd = new FormData(form); btn.disabled = true;
-      const { data, error: er } = await db.rpc('volunteer_signup', { p_shift: Number(form.closest('.vol-card').dataset.shift), p_name: fd.get('name'), p_mobile: fd.get('mobile'), p_email: fd.get('email') || null });
+      const fd = new FormData(form);
+      if (fd.get('to') <= fd.get('from')) { err.textContent = 'The finish time needs to be after the start time.'; err.hidden = false; return; }
+      btn.disabled = true;
+      const { data, error: er } = await db.rpc('volunteer_signup', { p_shift: Number(form.closest('.vol-card').dataset.shift), p_name: fd.get('name'), p_mobile: fd.get('mobile'), p_email: fd.get('email') || null, p_from: fd.get('from'), p_to: fd.get('to') });
       if (er) { err.textContent = er.code === 'P0001' ? er.message : 'Sorry, that did not work. Please try again.'; err.hidden = false; btn.disabled = false; return; }
       mine[data.id] = data.token; store.set('lyfc-volunteer', JSON.stringify(mine));
       viewVolunteer();

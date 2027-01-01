@@ -228,3 +228,11 @@ nav a.cta { order: 9; }
 .problem input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
 .problem .small { display: block; }
 textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+
+.cov { display: flex; height: 12px; border-radius: 6px; overflow: hidden; gap: 2px; margin: 10px 0 6px; background: var(--line); }
+.cov span { display: block; min-width: 4px; }
+.cov .ok { background: var(--good); } .cov .part { background: #f2c94c; } .cov .none { background: #e5484d; }
+.cov-key { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cov-key .cov { display: inline-flex; width: 28px; margin: 0; }
+.need-line { margin: 0 0 8px; }
+.vol-names li .small { margin-left: 4px; }

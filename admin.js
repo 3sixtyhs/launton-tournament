@@ -629,13 +629,26 @@
   const londonDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
   // ---------- Volunteers and referees ----------
+  // Cover for a rota slot in half-hour steps: [{from, to, count}] with neighbouring steps of the same count joined up
+  const tMins = (t) => { const [h, m] = String(t).split(':').map(Number); return h * 60 + m; };
+  const tText = (n) => String(Math.floor(n / 60)).padStart(2, '0') + ':' + String(n % 60).padStart(2, '0');
+  function coverage(x) {
+    const s = tMins(x.start_time), e = tMins(x.end_time), segs = [];
+    for (let t = s; t < e; t += 30) { const to = Math.min(t + 30, e);
+      const c = x.people.filter((g) => tMins(g.from_time || x.start_time) <= t && tMins(g.to_time || x.end_time) >= to).length, last = segs[segs.length - 1];
+      if (last && last.count === c) last.to = to; else segs.push({ from: t, to, count: c }); }
+    return segs;
+  }
+  const coverBar = (x) => `<div class="cov" role="img" aria-label="Cover through the slot">${coverage(x).map((g) => `<span class="${g.count >= x.needed ? 'ok' : g.count ? 'part' : 'none'}" style="flex:${g.to - g.from}" title="${tText(g.from)} to ${tText(g.to)}: ${g.count} of ${x.needed}"></span>`).join('')}</div>`;
+  const gaps = (x) => coverage(x).filter((g) => g.count < x.needed);
+  const hoursOf = (x, g) => (tMins(g.from_time || x.start_time) === tMins(x.start_time) && tMins(g.to_time || x.end_time) === tMins(x.end_time) ? '' : `${tText(tMins(g.from_time || x.start_time))} to ${tText(tMins(g.to_time || x.end_time))}`);
   const ROLES = ['Car parking', 'BBQ', 'Slushies', 'Control hub', 'First aid', 'Set up', 'Pack down', 'General help', 'Referee'];
   const shortName = (full) => { const parts = full.trim().split(/\s+/); return parts[0].charAt(0).toUpperCase() + parts[0].slice(1) + (parts.length > 1 ? ' ' + parts[parts.length - 1].charAt(0).toUpperCase() + '.' : ''); };
   async function viewVolunteers() {
     const [s, ags, pitches, shifts, priv, matches] = await Promise.all([
       q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
       q(db.from('pitches').select('*').order('sort_order')),
-      q(db.from('volunteer_shifts').select('*, people:volunteer_signups(id,display_name,qualified)').eq('tournament_id', TID).order('shift_date').order('start_time').order('role').order('pitch_id')),
+      q(db.from('volunteer_shifts').select('*, people:volunteer_signups(id,display_name,qualified,from_time,to_time)').eq('tournament_id', TID).order('shift_date').order('start_time').order('role').order('pitch_id')),
       q(db.from('volunteer_private').select('signup_id,full_name,mobile,email')), q(db.from('matches').select('age_group_id,pitch_id').in('age_group_id', AGIDS))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     const dates = [...new Set(sessions.map((k) => k.split('|')[0]))];
@@ -650,25 +663,26 @@
     const isRef = (x) => /^referee/i.test(x.role);
     const wantsQualified = (x) => isRef(x) && slotAges(x).some((a) => Number((a.name.match(/U(\d+)/i) || [])[1]) >= OLDER_FROM);
     shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || pName(x.pitch_id).localeCompare(pName(y.pitch_id), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
-    const filled = shifts.reduce((n, x) => n + Math.min(x.people.length, x.needed), 0), needed = shifts.reduce((n, x) => n + x.needed, 0);
+    const covered = shifts.filter((x) => !gaps(x).length).length;
     const publicUrl = location.origin + location.pathname.replace(/admin\.html$/, '') + '#/volunteer';
-    const person = (x, g) => { const w = who[g.id] || {}; return `<li><strong>${esc(w.full_name || g.display_name)}</strong>${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''}${isRef(x) ? (g.qualified ? ' <span class="badge confirmed">Qualified</span>' : wantsQualified(x) ? ' <span class="badge low">Not qualified</span>' : '') : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
-    const row = (x) => `<div class="rota-row ${x.people.length >= x.needed ? 'full' : 'short'}" data-id="${x.id}">
+    const person = (x, g) => { const w = who[g.id] || {}; return `<li><strong>${esc(w.full_name || g.display_name)}</strong>${hoursOf(x, g) ? ` <span class="small">${hoursOf(x, g)}</span>` : ''}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''}${isRef(x) ? (g.qualified ? ' <span class="badge confirmed">Qualified</span>' : wantsQualified(x) ? ' <span class="badge low">Not qualified</span>' : '') : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
+    const row = (x) => `<div class="rota-row ${gaps(x).length ? 'short' : 'full'}" data-id="${x.id}">
         <div class="r-job"><strong>${esc(x.role)}</strong>${x.pitch_id ? ` <span class="r-where">${esc(pitchLabel(x))}</span>` : ''}
           ${isRef(x) && slotAges(x).length ? `<span class="small">${esc(slotAges(x).map((a) => a.name).join(', '))}</span>` : ''}${x.notes ? `<span class="small">${esc(x.notes)}</span>` : ''}
           ${wantsQualified(x) ? '<span class="badge waiting_list">Qualified referees preferred</span>' : ''}</div>
         <div class="r-time"><input type="time" name="start" value="${hm(x.start_time)}" aria-label="Start"><span>to</span><input type="time" name="end" value="${hm(x.end_time)}" aria-label="End"></div>
-        <div class="r-need"><label>Need <input type="number" name="needed" min="1" max="50" value="${x.needed}" aria-label="Number needed"></label><span class="badge ${x.people.length >= x.needed ? 'confirmed' : 'low'}">${x.people.length} of ${x.needed}</span></div>
+        <div class="r-need"><label>Need <input type="number" name="needed" min="1" max="50" value="${x.needed}" aria-label="Number needed"></label><span class="badge ${gaps(x).length ? 'low' : 'confirmed'}">${gaps(x).length ? 'Gaps' : 'Covered'}</span></div>
         <label class="r-open no-print"><input type="checkbox" name="open" ${x.open_signup ? 'checked' : ''}> Public sign-up</label>
         <div class="actions no-print"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div>
+        <div class="r-cover">${coverBar(x)}<span class="small">${gaps(x).length ? '<strong>Still needed:</strong> ' + gaps(x).map((g) => `${tText(g.from)} to ${tText(g.to)} (${x.needed - g.count} more)`).join(', ') : 'Fully covered'}</span></div>
         <div class="r-people"><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
-          <div class="add-person no-print"><input name="pname" placeholder="Add a name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile">${isRef(x) ? '<label class="r-open"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></div>
+          <div class="add-person no-print"><input name="pname" placeholder="Add a name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile"><input type="time" name="pfrom" value="${hm(x.start_time)}" aria-label="From"><span>to</span><input type="time" name="pto" value="${hm(x.end_time)}" aria-label="To">${isRef(x) ? '<label class="r-open"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></div>
       </div>`;
     main.innerHTML = `
       <div class="no-print">
       <h1>Volunteers and referees</h1>${notice()}
-      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Volunteers put their own names down on the public page. Slots with public sign-up switched off, such as referees, are filled in here by you. Three referees share each pair of pitches and take turns to rest, and the score cards show who has each game. Tick Qualified for paid referees: slots covering under 12s and older are flagged if a referee there is not qualified.</p>
-      <div class="ci-stats"><span class="stat"><b>${filled}</b> of ${needed} places filled</span><span class="stat ${needed - filled ? 'bad' : ''}"><b>${needed - filled}</b> still needed</span>
+      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Set the hours you need covered and how many people at a time. Volunteers put their own names down on the public page and can choose to do all of a slot or part of it, and the coloured bar shows where the gaps are. Slots with public sign-up switched off, such as referees, are filled in here by you. Three referees share each pair of pitches and take turns to rest, and the score cards show who has each game. Tick Qualified for paid referees: slots covering under 12s and older are flagged if a referee there is not qualified.</p>
+      <div class="ci-stats"><span class="stat"><b>${covered}</b> of ${shifts.length} slots fully covered</span><span class="stat ${shifts.length - covered ? 'bad' : ''}"><b>${shifts.length - covered}</b> with gaps</span>
         <span class="stat">Sign-up page: <a href="${esc(publicUrl)}" target="_blank" rel="noopener">${esc(publicUrl.replace(/^https?:\/\//, ''))}</a> <button type="button" class="link" id="vol-copy" style="padding:0;margin:0 0 0 6px">Copy link</button></span>
         <button type="button" class="btn" id="vol-print" ${shifts.length ? '' : 'disabled'}>Print rota</button></div>
       <div class="card"><h3>Quick start for a session</h3>
@@ -727,7 +741,9 @@
           await q(db.from('volunteer_shifts').update({ start_time: v('start').value, end_time: v('end').value, needed: Number(v('needed').value), open_signup: v('open').checked }).eq('id', id)); flash = 'Slot saved.'; }
         else if (btn.dataset.act === 'addp') { const nm = tr.querySelector('[name=pname]').value.trim(), mob = tr.querySelector('[name=pmobile]').value.trim();
           if (nm.length < 2) return alertBox('Type the person\'s name first.');
-          const g = await q(db.from('volunteer_signups').insert({ shift_id: id, display_name: shortName(nm), qualified: !!tr.querySelector('[name=pqual]')?.checked }).select('id').single());
+          const pf = tr.querySelector('[name=pfrom]').value, pt = tr.querySelector('[name=pto]').value;
+          if (!pf || !pt || pt <= pf) return alertBox('Check the hours for this person.');
+          const g = await q(db.from('volunteer_signups').insert({ shift_id: id, display_name: shortName(nm), qualified: !!tr.querySelector('[name=pqual]')?.checked, from_time: pf, to_time: pt }).select('id').single());
           await q(db.from('volunteer_private').insert({ signup_id: g.id, full_name: nm, mobile: mob || null })); flash = `${nm} added.`; }
         await viewVolunteers();
       } catch (err) { fail(err); }
