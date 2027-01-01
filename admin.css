@@ -132,19 +132,11 @@ ul.ci-list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid v
 .live-dl dd { margin: 2px 0 0; }
 .live-dl ul { margin: 0; padding-left: 18px; }
 .late-note { color: #8a6500; font-weight: 700; font-size: 0.85rem; white-space: nowrap; }
-table.rota td { vertical-align: top; }
-table.rota tr.short td { background: #fffdf5; }
-table.rota input[type=time] { min-height: 34px; padding: 2px 6px; width: 104px; }
-table.rota td.nowrap { min-width: 260px; }
 .nowrap { white-space: nowrap; }
-ul.vol-people { list-style: none; margin: 0 0 6px; padding: 0; }
-ul.vol-people li { margin: 0 0 2px; }
 ul.vol-people button.link, .ci-stats button.link { font-size: 0.8rem; }
-.add-person { display: flex; flex-wrap: wrap; gap: 6px; }
-.add-person input { min-height: 34px; padding: 4px 8px; width: 150px; }
 .badge-img { width: 48px; height: 48px; object-fit: contain; vertical-align: middle; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .ci-stats .btn { margin-left: auto; }
-@media print { table.rota input { border: 0; padding: 0; background: none; min-height: 0; width: auto; font: inherit; } table.rota .badge { border: 1px solid #000; } .card { border: 0; padding: 0; } }
+@media print { .rota-row input { border: 0; padding: 0; background: none; min-height: 0; width: auto; font: inherit; } .rota-row .badge { border: 1px solid #000; } .card { border: 0; padding: 0; } .rota-row { break-inside: avoid; } }
 
 nav a.alert { background: #b42318; color: #fff; }
 nav a.alert[aria-current="page"] { background: var(--accent); color: var(--brand-dark); box-shadow: inset 0 -3px 0 #b42318; }
@@ -152,3 +144,30 @@ nav a.alert[aria-current="page"] { background: var(--accent); color: var(--brand
 .report.r-resolved { opacity: 0.7; }
 .report-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .report-actions input { flex: 1 1 220px; min-height: 38px; padding: 6px 10px; }
+
+/* Rota: one tidy block per slot */
+.card.rota-list { padding: 0; overflow: hidden; }
+.rota-row { display: grid; grid-template-columns: minmax(200px, 1fr) auto auto auto auto; gap: 10px 20px; align-items: center; padding: 14px 18px; border-bottom: 1px solid var(--line); border-left: 4px solid transparent; }
+.rota-row:last-child { border-bottom: 0; }
+.rota-row.short { border-left-color: #f2c94c; }
+.rota-row.full { border-left-color: var(--good); }
+.r-job { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.r-job strong { font-size: 1.05rem; }
+.r-job .r-where { font-weight: 600; color: var(--brand); }
+.r-job .badge { align-self: flex-start; margin-top: 2px; }
+.r-time { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.r-time input { width: 112px; min-height: 38px; padding: 4px 8px; }
+.r-need { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
+.r-need label { display: flex; align-items: center; gap: 6px; font-weight: 400; margin: 0; }
+.r-need input { width: 64px; min-height: 38px; padding: 4px 8px; }
+.r-open { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; font-weight: 400; margin: 0; cursor: pointer; }
+.r-open input[type=checkbox] { width: 18px; height: 18px; min-height: 0; margin: 0; flex: none; }
+.rota-row .actions { flex-wrap: nowrap; justify-content: flex-end; }
+.r-people { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-top: 10px; border-top: 1px dashed var(--line); }
+ul.vol-people { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 260px; }
+ul.vol-people li { margin: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; }
+ul.vol-people li.small { background: none; border: 0; padding: 3px 0; }
+.add-person { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.add-person input:not([type=checkbox]) { min-height: 38px; padding: 4px 10px; width: 170px; }
+.add-person button { min-height: 38px; }
+@media (max-width: 900px) { .rota-row { grid-template-columns: 1fr 1fr; } .r-job { grid-column: 1 / -1; } .rota-row .actions { justify-content: flex-start; } }

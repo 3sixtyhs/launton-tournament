@@ -652,15 +652,18 @@
     shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || pName(x.pitch_id).localeCompare(pName(y.pitch_id), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
     const filled = shifts.reduce((n, x) => n + Math.min(x.people.length, x.needed), 0), needed = shifts.reduce((n, x) => n + x.needed, 0);
     const publicUrl = location.origin + location.pathname.replace(/admin\.html$/, '') + '#/volunteer';
-    const person = (x, g) => { const w = who[g.id] || {}; return `<li>${esc(w.full_name || g.display_name)}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''}${isRef(x) ? (g.qualified ? ' <span class="badge confirmed">Qualified</span>' : wantsQualified(x) ? ' <span class="badge low">Not qualified</span>' : '') : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
-    const row = (x) => `<tr data-id="${x.id}" class="${x.people.length >= x.needed ? '' : 'short'}">
-        <td><strong>${esc(x.role)}</strong>${x.pitch_id ? '<br><span class="small">' + esc(pitchLabel(x)) + '</span>' : ''}${isRef(x) && slotAges(x).length ? '<br><span class="small">' + esc(slotAges(x).map((a) => a.name).join(', ')) + '</span>' : ''}${wantsQualified(x) ? '<br><span class="badge waiting_list">Qualified referees preferred</span>' : ''}${x.notes ? '<br><span class="small">' + esc(x.notes) + '</span>' : ''}</td>
-        <td class="nowrap"><input type="time" name="start" value="${hm(x.start_time)}" aria-label="Start"> to <input type="time" name="end" value="${hm(x.end_time)}" aria-label="End"></td>
-        <td><input type="number" name="needed" min="1" max="50" value="${x.needed}" style="width:64px" aria-label="Number needed"><br><span class="badge ${x.people.length >= x.needed ? 'confirmed' : 'low'}">${x.people.length} of ${x.needed}</span></td>
-        <td><label class="check" style="margin:0"><input type="checkbox" name="open" ${x.open_signup ? 'checked' : ''}> Public sign-up</label></td>
-        <td><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
-          <div class="add-person no-print"><input name="pname" placeholder="Name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile">${isRef(x) ? '<label class="check" style="margin:0"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></td>
-        <td class="no-print"><div class="actions"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div></td></tr>`;
+    const person = (x, g) => { const w = who[g.id] || {}; return `<li><strong>${esc(w.full_name || g.display_name)}</strong>${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''}${isRef(x) ? (g.qualified ? ' <span class="badge confirmed">Qualified</span>' : wantsQualified(x) ? ' <span class="badge low">Not qualified</span>' : '') : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
+    const row = (x) => `<div class="rota-row ${x.people.length >= x.needed ? 'full' : 'short'}" data-id="${x.id}">
+        <div class="r-job"><strong>${esc(x.role)}</strong>${x.pitch_id ? ` <span class="r-where">${esc(pitchLabel(x))}</span>` : ''}
+          ${isRef(x) && slotAges(x).length ? `<span class="small">${esc(slotAges(x).map((a) => a.name).join(', '))}</span>` : ''}${x.notes ? `<span class="small">${esc(x.notes)}</span>` : ''}
+          ${wantsQualified(x) ? '<span class="badge waiting_list">Qualified referees preferred</span>' : ''}</div>
+        <div class="r-time"><input type="time" name="start" value="${hm(x.start_time)}" aria-label="Start"><span>to</span><input type="time" name="end" value="${hm(x.end_time)}" aria-label="End"></div>
+        <div class="r-need"><label>Need <input type="number" name="needed" min="1" max="50" value="${x.needed}" aria-label="Number needed"></label><span class="badge ${x.people.length >= x.needed ? 'confirmed' : 'low'}">${x.people.length} of ${x.needed}</span></div>
+        <label class="r-open no-print"><input type="checkbox" name="open" ${x.open_signup ? 'checked' : ''}> Public sign-up</label>
+        <div class="actions no-print"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div>
+        <div class="r-people"><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
+          <div class="add-person no-print"><input name="pname" placeholder="Add a name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile">${isRef(x) ? '<label class="r-open"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></div>
+      </div>`;
     main.innerHTML = `
       <div class="no-print">
       <h1>Volunteers and referees</h1>${notice()}
@@ -687,10 +690,10 @@
         <button class="btn" type="submit">Add slot</button></form>
       </div>
       ${dates.concat([...new Set(shifts.map((x) => x.shift_date))].filter((d) => !dates.includes(d))).map((d) => { const day = shifts.filter((x) => x.shift_date === d); if (!day.length) return '';
-        return `<h2>${esc(dayLabel(d))}</h2><div class="card table-scroll"><table class="admin rota"><thead><tr><th>Job</th><th>Time</th><th>Needed</th><th class="no-print">Sign-up</th><th>Who</th><th class="no-print"></th></tr></thead><tbody>${day.map(row).join('')}</tbody></table></div>`; }).join('')
+        return `<h2>${esc(dayLabel(d))}</h2><div class="card rota-list">${day.map(row).join('')}</div>`; }).join('')
         || '<p class="empty">No slots yet. Use the quick start above.</p>'}`;
 
-    const exists = (role, date, start, pitch) => shifts.some((x) => x.role.toLowerCase() === role.toLowerCase() && x.shift_date === date && hm(x.start_time) === start && (x.pitch_id || null) === (pitch || null));
+    const exists = (role, date, start, pitch) => shifts.some((x) => x.role.toLowerCase() === role.toLowerCase() && x.shift_date === date && (x.pitch_id || null) === (pitch || null) && (pitch ? true : hm(x.start_time) === start));
     const addMany = async (rows, what) => {
       const fresh = rows.filter((r) => !exists(r.role, r.shift_date, r.start_time, r.pitch_id));
       if (fresh.length) await q(db.from('volunteer_shifts').insert(fresh.map((r) => ({ tournament_id: TID, ...r }))));
@@ -713,9 +716,9 @@
         flash = 'Slot added.'; await viewVolunteers(); } catch (err) { fail(err); } });
     document.getElementById('vol-copy').addEventListener('click', async (e) => { try { await navigator.clipboard.writeText(publicUrl); e.target.textContent = 'Copied'; } catch (err) { alertBox(publicUrl); } });
     document.getElementById('vol-print').addEventListener('click', () => window.print());
-    main.querySelectorAll('table.rota').forEach((tb) => tb.addEventListener('click', async (e) => {
+    main.querySelectorAll('.rota-list').forEach((tb) => tb.addEventListener('click', async (e) => {
       const un = e.target.closest('[data-unsign]'), btn = e.target.closest('button[data-act]'); if (!un && !btn) return;
-      const tr = e.target.closest('tr'), id = Number(tr.dataset.id);
+      const tr = e.target.closest('.rota-row'), id = Number(tr.dataset.id);
       try {
         if (un) { if (!armed(un)) return; await q(db.from('volunteer_signups').delete().eq('id', Number(un.dataset.unsign))); flash = 'Name removed.'; }
         else if (btn.dataset.act === 'delete') { if (!armed(btn)) return; await q(db.from('volunteer_shifts').delete().eq('id', id)); flash = 'Slot deleted.'; }
