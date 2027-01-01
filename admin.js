@@ -218,15 +218,27 @@
     const opts = (list, sel, label) => list.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x[label])}</option>`).join('');
     const matchRow = (m) => {
       const ts = teams.filter((t) => t.age_group_id === m.age_group_id);
-      return `<tr data-id="${m.id}">
-        <td><strong>${esc(m.match_code || '')}</strong></td>
+      return `<tr data-id="${m.id}" class="${b2b[m.id] ? 'b2b' : ''}">
+        <td><strong>${esc(m.match_code || '')}</strong>${b2b[m.id] ? `<br><span class="badge b2b-flag" title="${esc(b2b[m.id].join(', '))} played the game before">Back to back</span>` : ''}</td>
         <td><input type="time" name="time" value="${m.kickoff ? timeOf(m.kickoff) : ''}" aria-label="Kick-off"></td>
         <td><select name="pitch" aria-label="Pitch"><option value="">No pitch</option>${opts(pitches, m.pitch_id, 'name')}</select></td>
-        <td>${esc(ags.find((a) => a.id === m.age_group_id)?.name)}<br><span class="small">${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || '') : STAGE[m.stage])}${m.manually_edited ? ' · changed by hand' : ''}</span></td>
+        <td>${esc(ags.find((a) => a.id === m.age_group_id)?.name)}<br><span class="small">${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || '') : STAGE[m.stage])}${m.manually_edited ? ' · changed by hand' : ''}</span>${b2b[m.id] ? `<br><span class="small b2b-who">${esc(b2b[m.id].join(' and '))} also played the game before</span>` : ''}</td>
         <td><select name="home" aria-label="First team"><option value="">${esc(m.home_placeholder || 'To be decided')}</option>${opts(ts, m.home_team_id, 'name')}</select></td>
         <td><select name="away" aria-label="Second team"><option value="">${esc(m.away_placeholder || 'To be decided')}</option>${opts(ts, m.away_team_id, 'name')}</select></td>
         <td><div class="actions"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div></td></tr>`;
     };
+    // Back-to-back: a team whose next game starts with less than one group game's rest after its last one
+    const b2b = {}, b2bList = [];
+    const byTeam = {};
+    sMatches.forEach((m) => { if (!m.kickoff) return; [m.home_team_id, m.away_team_id].forEach((id) => { if (id) (byTeam[id] ||= []).push(m); }); });
+    Object.entries(byTeam).forEach(([id, list]) => {
+      list.sort((a, b) => a.kickoff.localeCompare(b.kickoff));
+      for (let i = 1; i < list.length; i++) {
+        const prev = list[i - 1], next = list[i];
+        const rest = (new Date(next.kickoff) - new Date(prev.kickoff)) / 60000 - (prev.duration_mins || s.group_match_mins);
+        if (rest < s.group_match_mins) { (b2b[next.id] ||= []).push(teamName(Number(id))); b2bList.push(`${teamName(Number(id))} (${prev.match_code || timeOf(prev.kickoff)} then ${next.match_code || timeOf(next.kickoff)})`); }
+      }
+    });
     const clashes = [];
     const seen = {};
     sMatches.forEach((m) => { if (!m.kickoff || !m.pitch_id) return; const k = m.pitch_id + '@' + m.kickoff; if (seen[k]) clashes.push(`${pitchName(m.pitch_id)} at ${timeOf(m.kickoff)}`); seen[k] = 1; });
@@ -243,6 +255,8 @@
         : `<div class="actions"><button class="primary" id="fx-build">${sMatches.length ? 'Rebuild fixtures for this session' : 'Make fixtures for this session'}</button></div>`}
       ${clashes.length ? `<p class="error" style="margin-top:12px">Two games share a pitch and time: ${esc([...new Set(clashes)].join('; '))}.</p>` : ''}
       <h2>3. Check and change</h2>
+      ${b2bList.length ? `<div class="warn"><strong>${b2bList.length} back-to-back ${b2bList.length === 1 ? 'game' : 'games'}.</strong> These teams play again without a full game's rest. The fixture maker avoids this wherever it can, so it only happens in groups of three or four teams, or after a change by hand. The rows are highlighted below.<ul>${b2bList.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>`
+        : (sMatches.length ? '<p class="small ok-note">No team plays back-to-back games in this session.</p>' : '')}
       ${sMatches.length ? `<p class="small">${sMatches.length} games. Change a time, pitch or team, then press Save on that row.</p>
         <div class="card table-scroll"><table class="admin fixtures"><thead><tr><th>Ref</th><th>Kick-off</th><th>Pitch</th><th>Age group</th><th>First team</th><th>Second team</th><th></th></tr></thead>
         <tbody>${sMatches.map(matchRow).join('')}</tbody></table></div>` : '<p class="empty">No fixtures for this session yet.</p>'}`;

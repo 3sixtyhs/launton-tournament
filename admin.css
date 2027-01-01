@@ -101,3 +101,10 @@ tr.level td { background: #fff8e6; }
 
 #admin-year { min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 0; font-weight: 700; }
 table.admin select { min-height: 34px; padding: 4px 6px; }
+
+.warn { background: #fff8e6; border: 1px solid #f2c94c; color: #5c4400; padding: 12px 16px; border-radius: var(--radius); margin: 0 0 12px; }
+.warn ul { margin: 8px 0 0; padding-left: 20px; columns: 2 320px; }
+tr.b2b td { background: #fff8e6; }
+.badge.b2b-flag { background: #f2c94c; color: #3d2e00; white-space: nowrap; }
+.b2b-who { color: #8a6500; font-weight: 600; }
+.ok-note { color: var(--good); font-weight: 600; }
