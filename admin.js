@@ -14,8 +14,9 @@
   const fail = (e) => { console.error(e); alertBox('Sorry, that did not work: ' + (e.message || 'unknown error')); };
   function alertBox(msg) {
     let el = document.getElementById('admin-error');
-    if (!el) { el = document.createElement('p'); el.id = 'admin-error'; el.className = 'error'; el.setAttribute('role', 'alert'); main.prepend(el); }
-    el.textContent = msg; el.scrollIntoView({ block: 'nearest' });
+    if (!el) { el = document.createElement('p'); el.id = 'admin-error'; el.className = 'error toast'; el.setAttribute('role', 'alert'); document.body.appendChild(el); }
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(alertBox.t); alertBox.t = setTimeout(() => { el.hidden = true; }, 8000);
   }
   // Two-step delete buttons: first click arms, second click runs
   function armed(btn) {
@@ -334,11 +335,11 @@
       const pair = (code, label) => { const p = qf.semis?.[code]; return p ? `<li><strong>${label}:</strong> ${esc(p[0]?.team_name || 'To be decided')} v ${esc(p[1]?.team_name || 'To be decided')}</li>` : ''; };
       return `<div class="card league" data-ag="${a.id}">
         <div class="ag-head"><h3>${esc(a.name)}</h3><span class="small">${entered} of ${gm.length} group games entered</span></div>
-        <div class="grid cols-2" style="margin-top:8px">${gs.map(tbl).join('')}</div>
+        <div class="grid league-tables" style="margin-top:8px">${gs.map(tbl).join('')}</div>
         ${!confirmed && qf.problems.length ? `<div class="error" style="margin-top:10px"><strong>Teams are level and need a penalty shoot-out:</strong><ul>${qf.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
           Give each level team a shoot-out order (1 for the winner, 2 for the next) and press Save shoot-out order.</div>` : ''}
         ${qf.semis ? `<p class="small" style="margin-top:10px"><strong>${confirmed ? 'Semi-finals' : 'Semi-finals if confirmed now'}</strong></p>
-          <ul class="small">${pair('CS1', 'Cup semi-final 1')}${pair('CS2', 'Cup semi-final 2')}${pair('PS1', 'Plate semi-final 1')}${pair('PS2', 'Plate semi-final 2')}</ul>` : '<p class="small" style="margin-top:10px">This age group has one group, so there are no semi-finals to fill.</p>'}
+          <ul class="small">${pair('CS1', 'Cup semi-final 1')}${pair('CS2', 'Cup semi-final 2')}${pair('PS1', 'Plate semi-final 1')}${pair('PS2', 'Plate semi-final 2')}</ul>` : `<p class="small" style="margin-top:10px">${ts.length ? 'Only one group has teams, so there are no semi-finals to fill.' : 'No teams have been drawn into groups yet.'}</p>`}
         <div class="actions" style="margin-top:10px">
           ${confirmed ? `<span class="badge confirmed">Tables confirmed and semi-finals published</span>${semiPlayed ? '' : '<button class="danger" data-lact="reopen">Reopen tables</button>'}`
             : `<button data-lact="ranks">Save shoot-out order</button>
@@ -421,7 +422,7 @@
         }
         await q(db.from('matches').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', m.id));
         Object.assign(m, patch);
-        document.getElementById('admin-error')?.remove();
+        { const ae = document.getElementById('admin-error'); if (ae) ae.hidden = true; }
         replaceRow(m);
         await syncFinal(m);
         refreshLeagues();
