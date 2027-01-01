@@ -25,6 +25,10 @@
   const getMatches = () => load('matches', () => db.from('matches')
     .select('*, home:teams!matches_home_team_id_fkey(name), away:teams!matches_away_team_id_fkey(name), pitch:pitches(name), grp:groups(name)')
     .order('kickoff', { nullsFirst: false }).order('id'));
+  const getSponsors = () => load('sponsors', () => db.from('sponsors').select('*').order('sort_order').order('id'));
+  const getPitches = () => load('pitches', () => db.from('pitches').select('*').order('sort_order'));
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+  const sponsorName = (sp) => (sp && sp.name ? sp.name : '');
   const getPages = () => load('pages', () => db.from('info_pages').select('*').order('sort_order'));
 
   const STAGE = { group: 'Group', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
@@ -86,7 +90,8 @@
 
   // ---------- Age groups ----------
   async function viewAgeGroups() {
-    const [ags, teams] = await Promise.all([getAgeGroups(), getTeams()]);
+    const [ags, teams, sponsors] = await Promise.all([getAgeGroups(), getTeams(), getSponsors()]);
+    const agSponsor = {}; sponsors.forEach((sp) => { if (sp.kind === 'age_group') agSponsor[sp.age_group_id] = sp; });
     const taken = {}, waiting = {};
     teams.forEach((t) => {
       if (t.status === 'confirmed' || t.status === 'pending') taken[t.age_group_id] = (taken[t.age_group_id] || 0) + 1;
@@ -103,6 +108,8 @@
         <div class="meter" role="img" aria-label="${n} of ${a.team_cap} places taken"><span style="width:${pct}%"></span></div>
         <p class="small">${n} of ${a.team_cap} places taken${waiting[a.id] ? ` · ${waiting[a.id]} on the waiting list` : ''}</p>
         <p class="small">${a.match_date ? esc(fmtShortDate(a.match_date)) : 'Date to be confirmed'}${a.session ? ', ' + (a.session === 'AM' ? 'morning' : 'afternoon') : ''} · ${a.group_count} groups of six</p>
+        ${agSponsor[a.id] ? `<p class="small sponsored">${sponsorName(agSponsor[a.id]) ? 'Sponsored by ' + esc(sponsorName(agSponsor[a.id])) : 'Sponsored, thank you'}</p>`
+          : '<p class="small"><a href="#/sponsors">Sponsor this age group</a></p>'}
       </div>`;
     };
     const section = (title, list) => list.length ? `<h2>${title}</h2><div class="grid cols-3">${list.map(card).join('')}</div>` : '';
@@ -128,7 +135,8 @@
 
   // ---------- Fixtures ----------
   async function viewFixtures() {
-    const [ags, matches] = await Promise.all([getAgeGroups(), getMatches()]);
+    const [ags, matches, sponsors] = await Promise.all([getAgeGroups(), getMatches(), getSponsors()]);
+    const pitchSponsor = {}; sponsors.forEach((sp) => { if (sp.kind === 'pitch' && sp.name) pitchSponsor[sp.pitch_id] = sp.name; });
     const id = pickedAge(ags);
     const list = matches.filter((m) => m.age_group_id === id);
     const row = (m) => {
@@ -139,7 +147,7 @@
         <span class="home">${esc(m.home?.name || m.home_placeholder || 'To be decided')}</span>
         <span class="score">${done ? `${m.home_score} – ${m.away_score}` : 'v'}</span>
         <span class="away">${esc(m.away?.name || m.away_placeholder || 'To be decided')}</span>
-        <span class="meta">${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) : ''}${esc(pens)}</span>
+        <span class="meta">${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}</span>
       </div>`;
     };
     main.innerHTML = `
@@ -290,12 +298,72 @@
     });
   }
 
+  // ---------- Sponsors ----------
+  async function viewSponsors() {
+    const [s, ags, pitches, sponsors] = await Promise.all([getSettings(), getAgeGroups(), getPitches(), getSponsors()]);
+    const byPitch = {}, byAg = {};
+    sponsors.forEach((sp) => { if (sp.kind === 'pitch') byPitch[sp.pitch_id] = sp; if (sp.kind === 'age_group') byAg[sp.age_group_id] = sp; });
+    const form = safeUrl(s.sponsor_form_url);
+    const cta = form ? `<a class="btn" href="${esc(form)}" target="_blank" rel="noopener">Become a sponsor</a>` : '';
+    const item = (label, sp) => `<li><span>${esc(label)}</span>${sp
+      ? `<span class="badge full">${sponsorName(sp) ? 'Sponsored by ' + esc(sponsorName(sp)) : 'Sold'}</span>`
+      : '<span class="badge open">Available</span>'}</li>`;
+    const pitchLeft = pitches.filter((p) => !byPitch[p.id]).length, agLeft = ags.filter((a) => !byAg[a.id]).length;
+    main.innerHTML = `
+      <h1>Sponsor the tournament</h1>
+      <p class="lede">Put your business in front of hundreds of visiting families, coaches and players over three days, and support grassroots football in Launton.</p>
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Pitch sponsor · ${esc(fmtMoney(s.pitch_sponsor_pence))}</h3>
+          <p>One business per pitch, covering all three tournament days.</p>
+          <ul><li>Your business name on your pitch in the fixtures and results.</li>
+            <li>Your logo and website link on every page of this site.</li>
+            <li>You are welcome to display your own banner beside your pitch.</li></ul>
+          <p class="small" style="margin-top:10px">${pitchLeft} of ${pitches.length} available</p>
+          <ul class="avail">${pitches.map((p) => item(p.name, byPitch[p.id])).join('')}</ul>
+        </div>
+        <div class="card">
+          <h3>Age group sponsor · ${esc(fmtMoney(s.age_group_sponsor_pence))}</h3>
+          <p>One business or club per age group.</p>
+          <ul><li>Your name shown against that age group.</li>
+            <li>Your logo and website link on every page of this site.</li></ul>
+          <p class="small" style="margin-top:10px">${agLeft} of ${ags.length} available</p>
+          <ul class="avail">${ags.map((a) => item(a.name, byAg[a.id])).join('')}</ul>
+        </div>
+      </div>
+      <h2>How to sponsor</h2>
+      <div class="card">
+        <p>Sponsorship is first come, first served. Tell us which pitch or age group you would like and send us your logo and website address.</p>
+        <p>${cta}</p>
+        <p class="small">Or email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
+      </div>`;
+  }
+
+  // ---------- Sponsor strip on every page ----------
+  async function renderSponsorStrip() {
+    const el = document.getElementById('sponsor-strip');
+    if (!el) return;
+    try {
+      const [sponsors, ags, pitches] = await Promise.all([getSponsors(), getAgeGroups(), getPitches()]);
+      const named = sponsors.filter((sp) => sp.name);
+      const label = (sp) => sp.kind === 'pitch' ? (pitches.find((p) => p.id === sp.pitch_id)?.name || 'Pitch') + ' sponsor'
+        : sp.kind === 'age_group' ? (ags.find((a) => a.id === sp.age_group_id)?.name || 'Age group') + ' sponsor' : 'Tournament sponsor';
+      const tile = (sp) => {
+        const url = safeUrl(sp.website), logo = safeUrl(sp.logo_url);
+        const inner = `${logo ? `<img src="${esc(logo)}" alt="${esc(sp.name)}" loading="lazy">` : `<strong>${esc(sp.name)}</strong>`}<span>${esc(label(sp))}</span>`;
+        return url ? `<a class="sponsor" href="${esc(url)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="sponsor">${inner}</div>`;
+      };
+      el.innerHTML = `<div class="wrap"><p class="strip-title">${named.length ? 'Thank you to our sponsors' : 'Sponsor the Launton tournament'}</p>
+        <div class="sponsor-row">${named.map(tile).join('')}<a class="sponsor cta-tile" href="#/sponsors"><strong>Your business here</strong><span>Pitches and age groups available</span></a></div></div>`;
+    } catch (e) { el.innerHTML = ''; }
+  }
+
   // ---------- Rules and refunds ----------
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
   async function viewRefunds() { main.innerHTML = window.LYFC_CONTENT.refunds; }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], sponsors: ['sponsors', viewSponsors], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
@@ -310,6 +378,7 @@
     }
   }
   window.addEventListener('hashchange', route);
+  renderSponsorStrip();
   // Refresh scores and tables every minute while the page is open
   setInterval(() => { delete cache.matches; delete cache.standings; delete cache.teams; const k = location.hash.replace(/^#\/?/, ''); if (k === 'fixtures' || k === 'tables') route(); }, 60000);
   route();

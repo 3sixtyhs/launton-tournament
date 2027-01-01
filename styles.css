@@ -122,3 +122,17 @@ button.link { font: inherit; background: none; border: 0; color: var(--bad); tex
 .check input { margin-top: 4px; width: 18px; height: 18px; flex: none; }
 .form .error { margin: 12px 0; }
 @media (max-width: 640px) { .two, .team-row { grid-template-columns: 1fr; } .team-row .remove { justify-self: start; } }
+
+.sponsor-strip { background: #fff; border-top: 1px solid var(--line); padding: 18px 0; }
+.strip-title { margin: 0 0 10px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); font-weight: 700; }
+.sponsor-row { display: flex; flex-wrap: wrap; gap: 12px; }
+.sponsor { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 150px; min-height: 64px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--radius); text-decoration: none; color: var(--ink); background: #fff; }
+.sponsor img { max-height: 44px; max-width: 160px; object-fit: contain; align-self: flex-start; }
+.sponsor span { font-size: 0.78rem; color: var(--muted); }
+.sponsor.cta-tile { border-style: dashed; border-color: var(--brand); color: var(--brand); }
+a.sponsor:hover, a.sponsor:focus-visible { border-color: var(--brand); box-shadow: 0 0 0 2px var(--accent); }
+.sponsored { color: var(--good); font-weight: 600; }
+ul.avail { list-style: none; padding: 0; margin: 8px 0 0; }
+ul.avail li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); margin: 0; }
+ul.avail li:last-child { border-bottom: 0; }
+a.btn { display: inline-block; text-decoration: none; line-height: 24px; }
