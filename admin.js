@@ -167,6 +167,119 @@
     });
   }
 
+  // ---------- Fixtures ----------
+  const S = window.LYFC_SCHEDULE;
+  let fxSession = '';
+  const timeOf = (ts) => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+  const dayLabel = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+  const STAGE = { group: 'Group', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
+
+  async function viewFixtures() {
+    const [s, ags, groups, teams, pitches, matches] = await Promise.all([
+      q(db.from('tournament_settings').select('*').single()), q(db.from('age_groups').select('*').order('sort_order')),
+      q(db.from('groups').select('*').order('sort_order')), q(db.from('teams').select('id,name,club_id,age_group_id,group_id,status,club:clubs(name)').eq('status', 'confirmed').order('name')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    const [date, sess] = fxSession.split('|');
+    const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
+    const agIds = new Set(sAgs.map((a) => a.id));
+    const sMatches = matches.filter((m) => agIds.has(m.age_group_id));
+    const played = sMatches.some((m) => m.status !== 'scheduled' || m.home_score != null);
+    const teamName = (id) => teams.find((t) => t.id === id)?.name;
+    const pitchName = (id) => pitches.find((p) => p.id === id)?.name || '';
+
+    const agBlock = (a) => {
+      const gs = groups.filter((g) => g.age_group_id === a.id), ts = teams.filter((t) => t.age_group_id === a.id);
+      const undrawn = ts.filter((t) => !t.group_id);
+      const teamLi = (t) => `<li>${esc(t.name)} <span class="small">${esc(t.club?.name || '')}</span>
+        <select data-move="${t.id}" aria-label="Group for ${esc(t.name)}"><option value="">No group</option>${gs.map((g) => `<option value="${g.id}" ${t.group_id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></li>`;
+      return `<div class="card">
+        <div class="ag-head"><h3>${esc(a.name)}</h3><span class="small">${ts.length} confirmed ${ts.length === 1 ? 'team' : 'teams'}</span></div>
+        <div class="actions" style="margin:8px 0"><button class="primary" data-draw="${a.id}" ${ts.length < 2 ? 'disabled' : ''}>${ts.some((t) => t.group_id) ? 'Redraw groups' : 'Draw groups'}</button></div>
+        <div class="grid cols-3">${gs.map((g) => `<div><strong>${esc(g.name)}</strong><ul class="team-list">${ts.filter((t) => t.group_id === g.id).map(teamLi).join('') || '<li class="small">Empty</li>'}</ul></div>`).join('')}</div>
+        ${undrawn.length ? `<p class="small" style="margin-top:8px"><strong>Not in a group yet:</strong></p><ul class="team-list">${undrawn.map(teamLi).join('')}</ul>` : ''}
+      </div>`;
+    };
+    const opts = (list, sel, label) => list.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x[label])}</option>`).join('');
+    const matchRow = (m) => {
+      const ts = teams.filter((t) => t.age_group_id === m.age_group_id);
+      return `<tr data-id="${m.id}">
+        <td><input type="time" name="time" value="${m.kickoff ? timeOf(m.kickoff) : ''}" aria-label="Kick-off"></td>
+        <td><select name="pitch" aria-label="Pitch"><option value="">No pitch</option>${opts(pitches, m.pitch_id, 'name')}</select></td>
+        <td>${esc(ags.find((a) => a.id === m.age_group_id)?.name)}<br><span class="small">${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || '') : STAGE[m.stage])}${m.manually_edited ? ' · changed by hand' : ''}</span></td>
+        <td><select name="home" aria-label="First team"><option value="">${esc(m.home_placeholder || 'To be decided')}</option>${opts(ts, m.home_team_id, 'name')}</select></td>
+        <td><select name="away" aria-label="Second team"><option value="">${esc(m.away_placeholder || 'To be decided')}</option>${opts(ts, m.away_team_id, 'name')}</select></td>
+        <td><div class="actions"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div></td></tr>`;
+    };
+    const clashes = [];
+    const seen = {};
+    sMatches.forEach((m) => { if (!m.kickoff || !m.pitch_id) return; const k = m.pitch_id + '@' + m.kickoff; if (seen[k]) clashes.push(`${pitchName(m.pitch_id)} at ${timeOf(m.kickoff)}`); seen[k] = 1; });
+
+    main.innerHTML = `
+      <h1>Groups and fixtures</h1>${notice()}
+      <div class="toolbar"><div class="field"><label>Session<select id="fx-session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}" ${k === fxSession ? 'selected' : ''}>${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</select></label></div></div>
+      <h2>1. Draw the groups</h2>
+      <p class="small">Only confirmed teams are drawn. The draw spreads teams evenly and keeps teams from the same club apart where it can. You can move any team afterwards.</p>
+      <div class="grid" id="fx-groups">${sAgs.map(agBlock).join('')}</div>
+      <h2>2. Make the fixtures</h2>
+      <p class="small">Builds every group game, semi-final and final for this session from ${esc(String(s[sess === 'AM' ? 'am_start' : 'pm_start']).slice(0, 5))}, one group per pitch, using the timings in Settings. Making them again replaces this session's fixtures.</p>
+      ${played ? '<p class="error">Scores have been entered for this session, so the fixtures can no longer be rebuilt here.</p>'
+        : `<div class="actions"><button class="primary" id="fx-build">${sMatches.length ? 'Rebuild fixtures for this session' : 'Make fixtures for this session'}</button></div>`}
+      ${clashes.length ? `<p class="error" style="margin-top:12px">Two games share a pitch and time: ${esc([...new Set(clashes)].join('; '))}.</p>` : ''}
+      <h2>3. Check and change</h2>
+      ${sMatches.length ? `<p class="small">${sMatches.length} games. Change a time, pitch or team, then press Save on that row.</p>
+        <div class="card table-scroll"><table class="admin fixtures"><thead><tr><th>Kick-off</th><th>Pitch</th><th>Age group</th><th>First team</th><th>Second team</th><th></th></tr></thead>
+        <tbody>${sMatches.map(matchRow).join('')}</tbody></table></div>` : '<p class="empty">No fixtures for this session yet.</p>'}`;
+
+    document.getElementById('fx-session').addEventListener('change', (e) => { fxSession = e.target.value; viewFixtures().catch(fail); });
+    document.getElementById('fx-groups').addEventListener('change', async (e) => {
+      const sel = e.target.closest('select[data-move]'); if (!sel) return;
+      try { await q(db.from('teams').update({ group_id: sel.value ? Number(sel.value) : null }).eq('id', Number(sel.dataset.move))); flash = 'Team moved.'; await viewFixtures(); } catch (err) { fail(err); }
+    });
+    main.querySelectorAll('button[data-draw]').forEach((btn) => btn.addEventListener('click', async () => {
+      const agId = Number(btn.dataset.draw), ts = teams.filter((t) => t.age_group_id === agId), gs = groups.filter((g) => g.age_group_id === agId);
+      if (ts.some((t) => t.group_id) && !armed(btn)) return;
+      try {
+        const draw = S.drawGroups(ts.map((t) => ({ id: t.id, club_id: t.club_id })), gs.map((g) => g.id));
+        for (const g of gs) {
+          const ids = Object.keys(draw).filter((id) => draw[id] === g.id).map(Number);
+          if (ids.length) await q(db.from('teams').update({ group_id: g.id }).in('id', ids));
+        }
+        flash = 'Groups drawn.'; await viewFixtures();
+      } catch (err) { fail(err); }
+    }));
+    document.getElementById('fx-build')?.addEventListener('click', async (e) => {
+      if (sMatches.length && !armed(e.currentTarget)) return;
+      try {
+        const input = { date, start: String(s[sess === 'AM' ? 'am_start' : 'pm_start']).slice(0, 5), settings: s, pitchIds: pitches.map((p) => p.id),
+          ageGroups: sAgs.map((a) => ({ id: a.id, name: a.name, groups: groups.filter((g) => g.age_group_id === a.id)
+            .map((g) => ({ id: g.id, name: g.name, teamIds: teams.filter((t) => t.group_id === g.id).map((t) => t.id) })) })) };
+        const built = S.buildSession(input);
+        if (!built.rows.length) return alertBox('There are no drawn groups with at least two teams in this session yet. Draw the groups first.');
+        await q(db.from('matches').delete().in('age_group_id', [...agIds]));
+        for (let i = 0; i < built.rows.length; i += 200) await q(db.from('matches').insert(built.rows.slice(i, i + 200)));
+        flash = `${built.rows.length} games made. The last final ends at ${timeOf(S.londonISO(date, input.start, built.finalEnd))}.`;
+        await viewFixtures();
+      } catch (err) { fail(err); }
+    });
+    main.querySelector('table.fixtures')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const tr = btn.closest('tr'), id = Number(tr.dataset.id);
+      try {
+        if (btn.dataset.act === 'delete') { if (!armed(btn)) return; await q(db.from('matches').delete().eq('id', id)); flash = 'Game deleted.'; }
+        else {
+          const v = (n) => tr.querySelector(`[name=${n}]`).value;
+          if (v('home') && v('home') === v('away')) return alertBox('A team cannot play itself.');
+          await q(db.from('matches').update({ kickoff: v('time') ? S.londonISO(date, v('time')) : null, pitch_id: v('pitch') ? Number(v('pitch')) : null,
+            home_team_id: v('home') ? Number(v('home')) : null, away_team_id: v('away') ? Number(v('away')) : null, manually_edited: true, updated_at: new Date().toISOString() }).eq('id', id));
+          flash = 'Game saved.';
+        }
+        await viewFixtures();
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Age groups ----------
   async function viewAgeGroups() {
     const [ags, teams] = await Promise.all([q(db.from('age_groups').select('*').order('sort_order')), q(db.from('teams').select('age_group_id,status'))]);
@@ -292,7 +405,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, fixtures: viewFixtures, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

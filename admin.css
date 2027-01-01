@@ -26,3 +26,10 @@ details.card[open] > summary { margin-bottom: 12px; }
 .logo-thumb { max-height: 36px; max-width: 120px; object-fit: contain; }
 .switch { display: flex; gap: 10px; align-items: center; font-weight: 600; }
 .switch input { width: 20px; height: 20px; }
+
+ul.team-list { list-style: none; padding: 0; margin: 6px 0 0; }
+ul.team-list li { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); margin: 0; }
+ul.team-list select { min-height: 32px; padding: 2px 6px; font-size: 0.85rem; }
+table.fixtures select { min-height: 34px; padding: 4px 6px; max-width: 190px; }
+table.fixtures input[type=time] { width: 110px; }
+.actions button:disabled { opacity: 0.5; cursor: default; }

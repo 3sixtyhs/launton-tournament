@@ -7,7 +7,7 @@
 <title>Admin · Launton Youth FC Tournament</title>
 <link rel="icon" type="image/png" href="favicon.png">
 <link rel="stylesheet" href="styles.css?v=12">
-<link rel="stylesheet" href="admin.css?v=1">
+<link rel="stylesheet" href="admin.css?v=2">
 </head>
 <body>
 <header class="site-header">
@@ -18,6 +18,7 @@
     </a>
     <nav aria-label="Admin" id="admin-nav" hidden>
       <a href="#/entries" data-route="entries">Entries</a>
+      <a href="#/fixtures" data-route="fixtures">Fixtures</a>
       <a href="#/age-groups" data-route="age-groups">Age groups</a>
       <a href="#/sponsors" data-route="sponsors">Sponsors</a>
       <a href="#/settings" data-route="settings">Settings</a>
@@ -28,6 +29,7 @@
 <main id="main" class="wrap wide" tabindex="-1"><p class="loading">Loading…</p></main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="admin.js?v=1"></script>
+<script src="schedule.js?v=1"></script>
+<script src="admin.js?v=2"></script>
 </body>
 </html>
