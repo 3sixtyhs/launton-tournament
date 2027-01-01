@@ -585,6 +585,183 @@
     });
   }
 
+  // The time now. Add ?now=2027-06-12T09:15 before the # in the address to rehearse a tournament day.
+  const clock = () => { const x = new URLSearchParams(location.search).get('now'); const d = x ? new Date(x) : new Date(); return isNaN(d) ? new Date() : d; };
+  const sessionPicker = (id, sessions) => `<div class="field"><label>Session<select id="${id}">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}" ${k === fxSession ? 'selected' : ''}>${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</select></label></div>`;
+
+  // ---------- Live: what should be on each pitch now, and which scores are overdue ----------
+  let liveTimer = null;
+  async function viewLive() {
+    const [s, ags, pitches, matches, teams] = await Promise.all([
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff')),
+      q(db.from('teams').select('id,name').in('age_group_id', AGIDS))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    fxSession = pickSession(sessions);
+    const [date, sess] = fxSession.split('|');
+    const agIds = new Set(ags.filter((a) => a.match_date === date && a.session === sess).map((a) => a.id));
+    const list = matches.filter((m) => agIds.has(m.age_group_id) && m.kickoff && m.pitch_id && !m.walkover);
+    const now = clock(), t = now.getTime(), GRACE = 3 * 60000;
+    const start = (m) => new Date(m.kickoff).getTime(), end = (m) => start(m) + (m.duration_mins || s.group_match_mins) * 60000;
+    const name = (id, ph) => teams.find((x) => x.id === id)?.name || ph || 'To be decided';
+    const sides = (m) => `${esc(name(m.home_team_id, m.home_placeholder))} v ${esc(name(m.away_team_id, m.away_placeholder))}`;
+    const ago = (ms) => { const n = Math.round(ms / 60000); return n < 1 ? 'just now' : n + ' min ago'; };
+    const overdue = list.filter((m) => m.status !== 'final' && end(m) + GRACE < t);
+    const finished = list.filter((m) => end(m) <= t).length, entered = list.filter((m) => m.status === 'final').length;
+    const game = (m) => `<strong>${esc(m.match_code || '')}</strong> ${sides(m)} <span class="small">${timeOf(m.kickoff)} · ${esc(ags.find((a) => a.id === m.age_group_id)?.name || '')}</span>`;
+    const pitchCard = (p) => { const mine = list.filter((m) => m.pitch_id === p.id); if (!mine.length) return '';
+      const on = mine.find((m) => start(m) <= t && t < end(m)), next = mine.find((m) => start(m) > t), late = mine.filter((m) => overdue.includes(m));
+      return `<div class="card live-card ${late.length ? 'is-late' : ''}"><div class="ag-head"><h3>${esc(p.name)}</h3><span class="badge ${late.length ? 'low' : 'confirmed'}">${late.length ? late.length + (late.length === 1 ? ' score overdue' : ' scores overdue') : 'Up to date'}</span></div>
+        <dl class="live-dl"><dt>Should be on now</dt><dd>${on ? game(on) + ` <span class="small">· ends ${timeOf(new Date(end(on)).toISOString())}</span>` : '<span class="small">Between games</span>'}</dd>
+        <dt>Next</dt><dd>${next ? game(next) : '<span class="small">No more games this session</span>'}</dd>
+        ${late.length ? `<dt>Waiting for a score</dt><dd><ul>${late.map((m) => `<li>${game(m)} <span class="late-note">finished ${ago(t - end(m))}</span></li>`).join('')}</ul></dd>` : ''}</dl></div>`; };
+    main.innerHTML = `
+      <h1>Live</h1>
+      <p class="lede">What the timetable says should be happening on each pitch, and which score cards have not come back. This page refreshes itself every 30 seconds.</p>
+      <div class="toolbar">${sessionPicker('live-session', sessions)}<a class="btn" href="#/scores">Enter scores</a></div>
+      <div class="ci-stats"><span class="stat">Time <b>${timeOf(now.toISOString())}</b></span><span class="stat"><b>${entered}</b> of ${list.length} scores entered</span><span class="stat"><b>${finished}</b> games finished by the clock</span><span class="stat ${overdue.length ? 'bad' : ''}"><b>${overdue.length}</b> overdue</span></div>
+      ${londonDate(now) === date ? '' : `<p class="small">This session is on ${esc(dayLabel(date))}, so nothing is live yet. To rehearse the day, add <code>?now=${esc(date)}T${sess === 'AM' ? '09:45' : '14:45'}</code> before the # in the address.</p>`}
+      <div class="live-grid">${pitches.map(pitchCard).join('') || '<p class="empty">No fixtures for this session yet.</p>'}</div>`;
+    document.getElementById('live-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); viewLive().catch(fail); });
+    clearInterval(liveTimer);
+    liveTimer = setInterval(() => { if (location.hash === '#/live') viewLive().catch(() => {}); else clearInterval(liveTimer); }, 30000);
+  }
+  const londonDate = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+
+  // ---------- Volunteers and referees ----------
+  const ROLES = ['Car parking', 'BBQ', 'Slushies', 'Control hub', 'First aid', 'Set up', 'Pack down', 'General help', 'Referee'];
+  const shortName = (full) => { const parts = full.trim().split(/\s+/); return parts[0].charAt(0).toUpperCase() + parts[0].slice(1) + (parts.length > 1 ? ' ' + parts[parts.length - 1].charAt(0).toUpperCase() + '.' : ''); };
+  async function viewVolunteers() {
+    const [s, ags, pitches, shifts, priv, matches] = await Promise.all([
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('pitches').select('*').order('sort_order')),
+      q(db.from('volunteer_shifts').select('*, people:volunteer_signups(id,display_name)').eq('tournament_id', TID).order('shift_date').order('start_time').order('role').order('pitch_id')),
+      q(db.from('volunteer_private').select('signup_id,full_name,mobile,email')), q(db.from('matches').select('age_group_id,pitch_id').in('age_group_id', AGIDS))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    const dates = [...new Set(sessions.map((k) => k.split('|')[0]))];
+    const who = Object.fromEntries(priv.map((x) => [x.signup_id, x]));
+    const hm = (v) => String(v).slice(0, 5), pName = (id) => pitches.find((x) => x.id === id)?.name || '';
+    const filled = shifts.reduce((n, x) => n + Math.min(x.people.length, x.needed), 0), needed = shifts.reduce((n, x) => n + x.needed, 0);
+    const publicUrl = location.origin + location.pathname.replace(/admin\.html$/, '') + '#/volunteer';
+    const person = (x, g) => { const w = who[g.id] || {}; return `<li>${esc(w.full_name || g.display_name)}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
+    const row = (x) => `<tr data-id="${x.id}" class="${x.people.length >= x.needed ? '' : 'short'}">
+        <td><strong>${esc(x.role)}</strong>${x.pitch_id ? '<br><span class="small">' + esc(pName(x.pitch_id)) + '</span>' : ''}${x.notes ? '<br><span class="small">' + esc(x.notes) + '</span>' : ''}</td>
+        <td class="nowrap"><input type="time" name="start" value="${hm(x.start_time)}" aria-label="Start"> to <input type="time" name="end" value="${hm(x.end_time)}" aria-label="End"></td>
+        <td><input type="number" name="needed" min="1" max="50" value="${x.needed}" style="width:64px" aria-label="Number needed"><br><span class="badge ${x.people.length >= x.needed ? 'confirmed' : 'low'}">${x.people.length} of ${x.needed}</span></td>
+        <td><label class="check" style="margin:0"><input type="checkbox" name="open" ${x.open_signup ? 'checked' : ''}> Public sign-up</label></td>
+        <td><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
+          <div class="add-person no-print"><input name="pname" placeholder="Name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile"><button type="button" data-act="addp">Add</button></div></td>
+        <td class="no-print"><div class="actions"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div></td></tr>`;
+    main.innerHTML = `
+      <div class="no-print">
+      <h1>Volunteers and referees</h1>${notice()}
+      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Volunteers put their own names down on the public page. Slots with public sign-up switched off, such as paid referees, are filled in here by you.</p>
+      <div class="ci-stats"><span class="stat"><b>${filled}</b> of ${needed} places filled</span><span class="stat ${needed - filled ? 'bad' : ''}"><b>${needed - filled}</b> still needed</span>
+        <span class="stat">Sign-up page: <a href="${esc(publicUrl)}" target="_blank" rel="noopener">${esc(publicUrl.replace(/^https?:\/\//, ''))}</a> <button type="button" class="link" id="vol-copy" style="padding:0;margin:0 0 0 6px">Copy link</button></span>
+        <button type="button" class="btn" id="vol-print" ${shifts.length ? '' : 'disabled'}>Print rota</button></div>
+      <div class="card"><h3>Quick start for a session</h3>
+        <p class="small">Adds the usual slots for one session in one go. You can change the times and numbers afterwards. Slots that already exist are not added twice.</p>
+        <div class="toolbar">${sessionPicker('vol-session', sessions)}
+          <button type="button" class="btn" id="vol-std">Add volunteer slots</button><button type="button" class="btn" id="vol-refs">Add a referee slot for each pitch</button></div></div>
+      <form class="card" id="vol-add"><h3>Add one slot</h3>
+        <div class="grid-form">
+          <div class="field"><label>Job<input name="role" list="vol-roles" required maxlength="60" placeholder="For example, BBQ"></label><datalist id="vol-roles">${ROLES.map((r) => `<option value="${r}"></option>`).join('')}</datalist></div>
+          <div class="field"><label>Day<select name="date">${dates.map((d) => `<option value="${d}">${esc(dayLabel(d))}</option>`).join('')}</select></label></div>
+          <div class="field"><label>From<input type="time" name="start" required value="${hm(s.am_start)}"></label></div>
+          <div class="field"><label>To<input type="time" name="end" required value="13:00"></label></div>
+          <div class="field"><label>People needed<input type="number" name="needed" min="1" max="50" value="2" required></label></div>
+          <div class="field"><label>Pitch (referees)<select name="pitch"><option value="">None</option>${pitches.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label></div>
+          <div class="field" style="grid-column:1/-1"><label>Note shown to volunteers (optional)<input name="notes" maxlength="300" placeholder="For example, bring a hi-vis if you have one"></label></div>
+        </div>
+        <label class="check"><input type="checkbox" name="open" checked> Volunteers can sign up for this on the public page</label>
+        <button class="btn" type="submit">Add slot</button></form>
+      </div>
+      ${dates.concat([...new Set(shifts.map((x) => x.shift_date))].filter((d) => !dates.includes(d))).map((d) => { const day = shifts.filter((x) => x.shift_date === d); if (!day.length) return '';
+        return `<h2>${esc(dayLabel(d))}</h2><div class="card table-scroll"><table class="admin rota"><thead><tr><th>Job</th><th>Time</th><th>Needed</th><th class="no-print">Sign-up</th><th>Who</th><th class="no-print"></th></tr></thead><tbody>${day.map(row).join('')}</tbody></table></div>`; }).join('')
+        || '<p class="empty">No slots yet. Use the quick start above.</p>'}`;
+
+    const exists = (role, date, start, pitch) => shifts.some((x) => x.role.toLowerCase() === role.toLowerCase() && x.shift_date === date && hm(x.start_time) === start && (x.pitch_id || null) === (pitch || null));
+    const addMany = async (rows, what) => {
+      const fresh = rows.filter((r) => !exists(r.role, r.shift_date, r.start_time, r.pitch_id));
+      if (fresh.length) await q(db.from('volunteer_shifts').insert(fresh.map((r) => ({ tournament_id: TID, ...r }))));
+      flash = fresh.length ? `${fresh.length} ${what} added.` : 'Those slots are already on the rota.'; await viewVolunteers();
+    };
+    const sessTimes = () => { const [d, x] = document.getElementById('vol-session').value.split('|'); return { d, x }; };
+    document.getElementById('vol-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); });
+    document.getElementById('vol-std').addEventListener('click', async () => { try { const { d, x } = sessTimes(); const from = x === 'AM' ? '07:30' : '13:00', to = x === 'AM' ? '13:00' : '18:30';
+      await addMany([['Car parking', 3], ['Control hub', 2], ['BBQ', 3], ['Slushies', 2], ['General help', 4]].map(([role, n]) => ({ role, shift_date: d, start_time: from, end_time: to, needed: n, open_signup: true })), 'volunteer slots'); } catch (e) { fail(e); } });
+    document.getElementById('vol-refs').addEventListener('click', async () => { try { const { d, x } = sessTimes();
+      const agIds = ags.filter((a) => a.match_date === d && a.session === x).map((a) => a.id), used = [...new Set(matches.filter((m) => agIds.includes(m.age_group_id) && m.pitch_id).map((m) => m.pitch_id))];
+      const ps = pitches.filter((pt) => !used.length || used.includes(pt.id)), from = hm(x === 'AM' ? s.am_start : s.pm_start), to = x === 'AM' ? '13:00' : '18:30';
+      await addMany(ps.map((pt) => ({ role: 'Referee', shift_date: d, start_time: from, end_time: to, needed: 1, pitch_id: pt.id, open_signup: false })), 'referee slots'); } catch (e) { fail(e); } });
+    document.getElementById('vol-add').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target);
+      try { if (fd.get('end') <= fd.get('start')) return alertBox('The finish time needs to be after the start time.');
+        await q(db.from('volunteer_shifts').insert({ tournament_id: TID, role: fd.get('role').trim(), shift_date: fd.get('date'), start_time: fd.get('start'), end_time: fd.get('end'), needed: Number(fd.get('needed')),
+          pitch_id: fd.get('pitch') ? Number(fd.get('pitch')) : null, notes: fd.get('notes').trim() || null, open_signup: fd.get('open') === 'on' }));
+        flash = 'Slot added.'; await viewVolunteers(); } catch (err) { fail(err); } });
+    document.getElementById('vol-copy').addEventListener('click', async (e) => { try { await navigator.clipboard.writeText(publicUrl); e.target.textContent = 'Copied'; } catch (err) { alertBox(publicUrl); } });
+    document.getElementById('vol-print').addEventListener('click', () => window.print());
+    main.querySelectorAll('table.rota').forEach((tb) => tb.addEventListener('click', async (e) => {
+      const un = e.target.closest('[data-unsign]'), btn = e.target.closest('button[data-act]'); if (!un && !btn) return;
+      const tr = e.target.closest('tr'), id = Number(tr.dataset.id);
+      try {
+        if (un) { if (!armed(un)) return; await q(db.from('volunteer_signups').delete().eq('id', Number(un.dataset.unsign))); flash = 'Name removed.'; }
+        else if (btn.dataset.act === 'delete') { if (!armed(btn)) return; await q(db.from('volunteer_shifts').delete().eq('id', id)); flash = 'Slot deleted.'; }
+        else if (btn.dataset.act === 'save') { const v = (n) => tr.querySelector(`[name=${n}]`);
+          if (v('end').value <= v('start').value) return alertBox('The finish time needs to be after the start time.');
+          await q(db.from('volunteer_shifts').update({ start_time: v('start').value, end_time: v('end').value, needed: Number(v('needed').value), open_signup: v('open').checked }).eq('id', id)); flash = 'Slot saved.'; }
+        else if (btn.dataset.act === 'addp') { const nm = tr.querySelector('[name=pname]').value.trim(), mob = tr.querySelector('[name=pmobile]').value.trim();
+          if (nm.length < 2) return alertBox('Type the person\'s name first.');
+          const g = await q(db.from('volunteer_signups').insert({ shift_id: id, display_name: shortName(nm) }).select('id').single());
+          await q(db.from('volunteer_private').insert({ signup_id: g.id, full_name: nm, mobile: mob || null })); flash = `${nm} added.`; }
+        await viewVolunteers();
+      } catch (err) { fail(err); }
+    }));
+  }
+
+  // ---------- Club badges ----------
+  async function viewBadges() {
+    const teams = await q(db.from('teams').select('club_id').in('age_group_id', AGIDS));
+    const ids = [...new Set(teams.map((t) => t.club_id).filter(Boolean))];
+    const clubs = ids.length ? await q(db.from('clubs').select('*').in('id', ids).order('name')) : [];
+    const previews = {};
+    await Promise.all(clubs.filter((c) => c.logo_pending).map(async (c) => { const r = await db.storage.from('logo-uploads').createSignedUrl(c.logo_pending, 900); if (!r.error) previews[c.id] = r.data.signedUrl; }));
+    const waiting = clubs.filter((c) => c.logo_pending).length;
+    const okUrl = (u) => /^https:\/\//i.test(u || '') || /^(?!.*\.\.)[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(u || '');
+    const row = (c) => `<tr data-id="${c.id}" class="${c.logo_pending ? 'level' : ''}">
+        <td>${okUrl(c.logo_url) ? `<img class="badge-img" src="${esc(c.logo_url)}" alt="">` : '<span class="small">Initials</span>'}</td>
+        <td><strong>${esc(c.name)}</strong></td>
+        <td>${c.logo_pending ? (previews[c.id] ? `<img class="badge-img" src="${esc(previews[c.id])}" alt="Suggested badge for ${esc(c.name)}">` : '<span class="small">Upload not found</span>') + ' <div class="actions" style="display:inline-flex"><button class="primary" data-act="approve">Approve</button><button class="danger" data-act="reject">Reject</button></div>' : '<span class="small">None</span>'}</td>
+        <td><input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Badge for ${esc(c.name)}"> <button data-act="upload">Use this file</button>${c.logo_url ? ' <button class="danger" data-act="clear">Remove badge</button>' : ''}</td></tr>`;
+    main.innerHTML = `
+      <h1>Club badges</h1>${notice()}
+      <p class="lede">Badges that clubs send in when they enter wait here until you approve them. Nothing is shown on the public site before that. You can also add a badge for any club yourself.</p>
+      <div class="ci-stats"><span class="stat ${waiting ? 'note' : ''}"><b>${waiting}</b> waiting for approval</span><span class="stat"><b>${clubs.filter((c) => c.logo_url).length}</b> of ${clubs.length} clubs have a badge</span></div>
+      ${clubs.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>Badge now</th><th>Club</th><th>Sent in by the club</th><th>Add or replace</th></tr></thead><tbody>${clubs.slice().sort((a, b) => (b.logo_pending ? 1 : 0) - (a.logo_pending ? 1 : 0) || a.name.localeCompare(b.name)).map(row).join('')}</tbody></table></div>` : '<p class="empty">No clubs have entered this tournament yet.</p>'}`;
+    const setBadge = async (c, blob, ext, type) => {
+      const path = `clubs/${c.id}-${Date.now()}.${ext}`;
+      const up = await db.storage.from('logos').upload(path, blob, { contentType: type, upsert: false }); if (up.error) throw up.error;
+      await q(db.from('clubs').update({ logo_url: db.storage.from('logos').getPublicUrl(path).data.publicUrl, logo_status: 'confirmed', logo_pending: null }).eq('id', c.id));
+    };
+    main.querySelector('table.admin')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const tr = btn.closest('tr'), c = clubs.find((x) => x.id === Number(tr.dataset.id)), act = btn.dataset.act;
+      try {
+        if (act === 'approve') { btn.disabled = true;
+          const dl = await db.storage.from('logo-uploads').download(c.logo_pending); if (dl.error) throw dl.error;
+          const ext = c.logo_pending.split('.').pop(); await setBadge(c, dl.data, ext, dl.data.type || 'image/' + (ext === 'jpg' ? 'jpeg' : ext));
+          await db.storage.from('logo-uploads').remove([c.logo_pending]); flash = `${c.name}'s badge is approved and now shows on the public site.`; }
+        else if (act === 'reject') { if (!armed(btn)) return; await db.storage.from('logo-uploads').remove([c.logo_pending]);
+          await q(db.from('clubs').update({ logo_pending: null, logo_status: c.logo_url ? 'confirmed' : 'none' }).eq('id', c.id)); flash = 'Badge rejected and deleted.'; }
+        else if (act === 'upload') { const f = tr.querySelector('[name=file]').files[0]; if (!f) return alertBox('Choose an image file first.');
+          const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }[f.type]; if (!ext || f.size > 2097152) return alertBox('Use a PNG, JPG, WebP or SVG image up to 2 MB.');
+          btn.disabled = true; await setBadge(c, f, ext, f.type); flash = `Badge added for ${c.name}.`; }
+        else if (act === 'clear') { if (!armed(btn)) return; await q(db.from('clubs').update({ logo_url: null, logo_status: 'none' }).eq('id', c.id)); flash = `Badge removed for ${c.name}. It goes back to initials.`; }
+        await viewBadges();
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Score cards (print) ----------
   let cardPitch = '';
   async function viewScoreCards() {
@@ -598,10 +775,15 @@
     const matches = allMatches.filter((m) => agIds.has(m.age_group_id) && m.pitch_id && (!cardPitch || String(m.pitch_id) === cardPitch));
     const teamName = (id) => teams.find((t) => t.id === id)?.name;
     const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
+    // Referee for a game, from the rota: a Referee slot on that pitch covering the kick-off time
+    const refSlots = await q(db.from('volunteer_shifts').select('shift_date,start_time,end_time,pitch_id,people:volunteer_signups(display_name,priv:volunteer_private(full_name))').eq('tournament_id', TID).ilike('role', 'referee%'));
+    const refFor = (m) => { if (!m.kickoff) return ''; const hm = timeOf(m.kickoff);
+      const slot = refSlots.find((x) => x.pitch_id === m.pitch_id && x.shift_date === date && String(x.start_time).slice(0, 5) <= hm && hm < String(x.end_time).slice(0, 5) && x.people.length);
+      return slot ? slot.people.map((g) => (Array.isArray(g.priv) ? g.priv[0] : g.priv)?.full_name || g.display_name).join(', ') : ''; };
     const nameCell = (id, ph) => (teamName(id) ? `<span class="sc-name">${esc(teamName(id))}</span>` : `<span class="sc-name sc-write"><small>${esc(ph || 'Team')}</small></span>`);
     const card = (m) => `<div class="scorecard ${m.stage === 'group' ? 'is-group' : 'is-ko'}">
         <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
-        <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>KO <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
+        <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>KO <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>${refFor(m) ? `<span>Ref: ${esc(refFor(m))}</span>` : ''}
           <span>${esc(ags.find((a) => a.id === m.age_group_id)?.name)} · ${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || 'Group') : STAGE[m.stage])}</span></div>
         <div class="sc-score">
           <div class="sc-score-head"><span>${m.stage === 'group' ? 'Final score' : 'Final score, including any extra time'}</span><span>Goals</span></div>
@@ -825,7 +1007,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

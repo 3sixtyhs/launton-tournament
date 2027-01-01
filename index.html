@@ -6,7 +6,7 @@
 <title>Launton Youth FC Tournament 2027</title>
 <meta name="description" content="Launton Youth FC six-a-side tournament, June 2027: entries, fixtures, scores and league tables.">
 <link rel="icon" type="image/png" href="favicon.png">
-<link rel="stylesheet" href="styles.css?v=19">
+<link rel="stylesheet" href="styles.css?v=20">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -18,15 +18,19 @@
     </a>
     <select id="year-pick" aria-label="Tournament year" hidden></select>
     <nav aria-label="Main">
-      <a href="#/" data-route="home">Information</a>
       <a href="#/my-team" data-route="my-team">My team</a>
-      <a href="#/age-groups" data-route="age-groups">Age groups</a>
       <a href="#/fixtures" data-route="fixtures">Fixtures</a>
       <a href="#/tables" data-route="tables">Tables</a>
-      <a href="#/rules" data-route="rules">Rules</a>
-      <a href="#/refunds" data-route="refunds">Refunds</a>
-      <a href="#/sponsors" data-route="sponsors">Sponsors</a>
       <a href="#/enter" data-route="enter" class="cta">Enter a team</a>
+      <button type="button" id="more-btn" class="more-btn" aria-expanded="false" aria-controls="more-menu">More</button>
+      <div id="more-menu" class="more-menu">
+        <a href="#/" data-route="home">Information</a>
+        <a href="#/age-groups" data-route="age-groups">Age groups</a>
+        <a href="#/rules" data-route="rules">Rules</a>
+        <a href="#/refunds" data-route="refunds">Refunds</a>
+        <a href="#/sponsors" data-route="sponsors">Sponsors</a>
+        <a href="#/volunteer" data-route="volunteer">Volunteer</a>
+      </div>
     </nav>
   </div>
 </header>
@@ -43,6 +47,6 @@
 <script src="config.js"></script>
 <script src="standings.js?v=3"></script>
 <script src="content.js?v=16"></script>
-<script src="app.js?v=21"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

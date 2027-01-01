@@ -10,6 +10,9 @@
   const fmtTime = (ts) => new Date(ts).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
   const fmtMoney = (p) => '£' + (p / 100).toFixed(p % 100 ? 2 : 0);
   const hhmm = (t) => String(t).slice(0, 5);
+  // The time now. Add ?now=2027-06-12T09:15 to the address to preview how a tournament day will look.
+  const clock = () => { const p = new URLSearchParams(location.search).get('now'); const d = p ? new Date(p) : new Date(); return isNaN(d) ? new Date() : d; };
+  const londonDay = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
   let cache = {};
   async function load(key, fn) {
@@ -58,6 +61,33 @@
   const STAGE = { group: 'Group', cup_qf: 'Cup quarter-final', plate_qf: 'Plate quarter-final', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
 
   // ---------- Information ----------
+  // ---------- Tournament day panel (home page, only on a day with games) ----------
+  async function todayPanel(s, ags) {
+    const now = clock(), day = londonDay(now);
+    const dayAgs = ags.filter((a) => a.match_date === day);
+    if (!dayAgs.length) return '';
+    const matches = await getMatches(), ids = new Set(dayAgs.map((a) => a.id)), t = now.getTime();
+    const list = matches.filter((m) => ids.has(m.age_group_id) && m.kickoff && m.pitch_id && !m.walkover);
+    const start = (m) => new Date(m.kickoff).getTime(), end = (m) => start(m) + (m.duration_mins || s.group_match_mins) * 60000;
+    const sides = (m) => `${esc(m.home?.name || m.home_placeholder || 'To be decided')} v ${esc(m.away?.name || m.away_placeholder || 'To be decided')}`;
+    const cell = (m, live) => (m ? `${live ? '<span class="now-live">On now</span> ' : `<strong>${fmtTime(m.kickoff)}</strong> `}${sides(m)}<span class="small">${esc(m.match_code || '')} · ${esc(dayAgs.find((x) => x.id === m.age_group_id)?.name || '')}</span>` : '<span class="small">Nothing scheduled</span>');
+    const pitches = [...new Map(list.map((m) => [m.pitch_id, m.pitch?.name || 'Pitch'])).entries()].sort((x, y) => x[1].localeCompare(y[1], undefined, { numeric: true }));
+    const rows = pitches.map(([id, name]) => { const mine = list.filter((m) => m.pitch_id === id);
+      return `<tr><td><strong>${esc(name)}</strong></td><td>${cell(mine.find((m) => start(m) <= t && t < end(m)), true)}</td><td>${cell(mine.find((m) => start(m) > t), false)}</td></tr>`; }).join('');
+    const names = (sess) => dayAgs.filter((a) => (a.session || 'AM') === sess).map((a) => a.name).join(', ');
+    const myId = store.get('lyfc-my-team-' + s.year), myNext = myId ? list.find((m) => (String(m.home_team_id) === myId || String(m.away_team_id) === myId) && end(m) > t) : null;
+    const map = (window.LYFC_CONTENT.onTheDay.match(/<svg[\s\S]*?<\/svg>/) || [''])[0];
+    return `<section class="today">
+      <h1>Today at the tournament</h1>
+      <p class="lede">${esc(fmtDate(day))}${names('AM') ? ` · Morning: ${esc(names('AM'))}` : ''}${names('PM') ? ` · Afternoon: ${esc(names('PM'))}` : ''}</p>
+      <div class="today-actions"><a class="btn" href="#/my-team">My team</a><a class="btn secondary" href="#/fixtures">Fixtures</a><a class="btn secondary" href="#/tables">Tables</a></div>
+      ${myNext ? `<div class="card mine"><strong>Your next game:</strong> ${fmtTime(myNext.kickoff)} on ${esc(myNext.pitch?.name || 'pitch to be confirmed')} · ${sides(myNext)} <a href="#/my-team">See all</a></div>` : ''}
+      ${rows ? `<h2>On the pitches</h2><div class="card table-scroll"><table><thead><tr><th>Pitch</th><th>Now</th><th>Next</th></tr></thead><tbody>${rows}</tbody></table></div>` : '<div class="card"><p>Fixtures for today have not been published yet.</p></div>'}
+      ${map ? `<h2>Where to go</h2><div class="card">${map}<p class="small" style="margin:8px 0 0">Register at the control hub when you arrive.</p></div>` : ''}
+      <h2>About the tournament</h2>
+    </section>`;
+  }
+
   async function viewHome() {
     const [s, ags, fees, pages] = await Promise.all([getSettings(), getAgeGroups(), getFees(), getPages()]);
     const today = new Date().toISOString().slice(0, 10);
@@ -76,8 +106,9 @@
       <tr><td><strong>${esc(fmtDate(d))}</strong></td>
       <td>${esc(days[d].AM.join(', ') || 'None')}</td>
       <td>${esc(days[d].PM.join(', ') || 'None')}</td></tr>`).join('');
-    main.innerHTML = `
-      <h1>${esc(s.name)}</h1>
+    const todayHtml = await todayPanel(s, ags);
+    main.innerHTML = `${todayHtml}
+      ${todayHtml ? `<h3 style="margin-top:0">${esc(s.name)}</h3>` : `<h1>${esc(s.name)}</h1>`}
       <p class="lede">Six-a-side football for boys and girls, under 7s to under 15s.</p>
       <dl class="facts">
         <div class="fact"><dt>Venue</dt><dd>${esc(s.venue)}</dd></div>
@@ -247,7 +278,7 @@
   // ---------- Enter a team ----------
   async function viewEnter() {
     delete cache.teams; delete cache.settings;
-    const [s, ags, teams, fees] = await Promise.all([getSettings(), getAgeGroups(), getTeams(), getFees()]);
+    const [s, ags, teams, fees, clubList] = await Promise.all([getSettings(), getAgeGroups(), getTeams(), getFees(), getClubs()]);
     const today = new Date().toISOString().slice(0, 10);
     const fee = fees.find((f) => f.valid_until >= today);
     const all = await getTournaments(), isCurrent = s.is_current || all.length === 1;
@@ -278,7 +309,10 @@
       <p class="lede">${esc(fmtMoney(fee.price_pence))} per team until ${esc(fmtDate(fee.valid_until))}. You can enter several teams at once.</p>
       <form id="enter" class="card form" novalidate>
         <h3>Your details</h3>
-        <div class="field"><label>Club name<input name="club" required maxlength="80" autocomplete="organization"></label></div>
+        <div class="field"><label>Club name<input name="club" required maxlength="80" autocomplete="organization" list="club-list"></label>
+          <datalist id="club-list">${clubList.map((c) => `<option value="${esc(c.name)}"></option>`).join('')}</datalist></div>
+        <div class="field" id="badge-field"><label>Club badge (optional)<input name="badge" type="file" accept="image/png,image/jpeg,image/webp"></label>
+          <p class="small" id="badge-note" style="margin:4px 0 0">PNG, JPG or WebP, up to 2 MB. It appears next to your teams once the organisers have approved it.</p></div>
         <div class="field"><label>Manager's name<input name="manager" required maxlength="80" autocomplete="name"></label></div>
         <div class="two">
           <div class="field"><label>Email<input name="email" type="email" required maxlength="120" autocomplete="email"></label></div>
@@ -299,6 +333,13 @@
       rows.insertAdjacentHTML('beforeend', teamRow());
     });
     rows.addEventListener('click', (e) => { if (e.target.classList.contains('remove') && rows.children.length > 1) e.target.closest('.team-row').remove(); });
+    // A club we already know keeps the badge it has, so there is nothing to upload
+    const badgeNote = document.getElementById('badge-note'), badgeInput = form.querySelector('[name=badge]'), badgeHelp = badgeNote.textContent;
+    form.querySelector('[name=club]').addEventListener('input', (e) => {
+      const known = clubList.find((c) => c.name.toLowerCase() === e.target.value.trim().toLowerCase()), logo = known && imgPath(known.logo_url);
+      badgeInput.hidden = !!logo;
+      if (logo) badgeNote.innerHTML = `<span class="badge-pick"><img src="${esc(logo)}" alt=""> We already have the badge for ${esc(known.name)}.</span>`; else badgeNote.textContent = badgeHelp;
+    });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
       err.hidden = true;
@@ -314,6 +355,16 @@
         err.textContent = error.code === 'P0001' ? error.message : 'Sorry, something went wrong and your entry was not saved. Please try again.';
         err.hidden = false; go.disabled = false; go.textContent = 'Enter';
         return;
+      }
+      // Send the badge for the organisers to approve. The entry is already saved, so a failed upload is not an error.
+      const file = badgeInput.hidden ? null : badgeInput.files[0];
+      const ext = file && { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[file.type];
+      if (file && ext && file.size <= 2097152 && window.crypto?.randomUUID) {
+        try {
+          const path = `pending/${crypto.randomUUID()}.${ext}`;
+          const up = await db.storage.from('logo-uploads').upload(path, file, { contentType: file.type, upsert: false });
+          if (!up.error) await db.rpc('suggest_club_logo', { p_club: fd.get('club'), p_path: path });
+        } catch (e2) { /* the badge can be added later by the organisers */ }
       }
       delete cache.teams;
       const held = data.teams.filter((t) => t.status === 'pending'), waiting = data.teams.filter((t) => t.status === 'waiting_list');
@@ -399,6 +450,12 @@
     const [s, ags, groups, allTeams, matches, clubs, sponsors] = await Promise.all([getSettings(), getAgeGroups(), getGroups(), getTeams(), getMatches(), getClubs(), getSponsors()]);
     const teams = allTeams.filter((t) => t.status === 'confirmed'), crest = crestMaker(teams, clubs);
     const key = 'lyfc-my-team-' + s.year, agName = (id) => ags.find((a) => a.id === id)?.name || '';
+    // A shared link (?team=123) opens straight on that team and remembers it on this device
+    const linked = new URLSearchParams(location.search).get('team');
+    if (linked && teams.some((t) => String(t.id) === linked)) {
+      store.set(key, linked);
+      const u = new URL(location.href); u.searchParams.delete('team'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+    }
     const mine = teams.find((t) => String(t.id) === store.get(key));
     if (!mine) {
       main.innerHTML = `
@@ -437,6 +494,8 @@
     main.innerHTML = `
       <div class="my-head">${crest(mine.id)}<div><h1>${esc(mine.name)}</h1><p class="lede" style="margin:0">${esc(ag?.name || '')}${grp ? ' · ' + esc(grp.name) : ''}${ag?.match_date ? ' · ' + esc(fmtDate(ag.match_date)) + (ag.session === 'AM' ? ', morning' : ', afternoon') : ''}</p></div>
         <button type="button" class="btn secondary" id="change-team">Change team</button></div>
+      <div class="share-row"><button type="button" class="btn" id="share-team">Share with parents</button><button type="button" class="btn secondary" id="qr-team">Show QR code</button><span class="small" id="share-note" role="status"></span></div>
+      <div id="team-qr" hidden></div>
       ${fixedSponsors(ag, sponsors, matches)}
       ${next ? `<h2>Next game</h2><div class="card next-game"><div class="big">${next.kickoff ? fmtTime(next.kickoff) : 'Time to be confirmed'}${next.pitch ? ' · ' + esc(next.pitch.name) : ''}</div>
         <div>${esc(mine.name)} v <strong>${esc(oppo(next).name || 'To be decided')}</strong> <span class="small">${esc(next.match_code || '')} · ${esc(stage(next))}</span></div></div>`
@@ -450,6 +509,75 @@
           <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td><td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td><td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div>
         <p class="small" style="margin-top:8px">${pos ? `${esc(mine.name)} ${ag?.tables_confirmed_at ? 'finished' : 'are currently'} ${['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][pos.position - 1] || pos.position + 'th'}. ` : ''}The top two go into the Cup, third and fourth into the Plate. ${ag?.tables_confirmed_at ? 'This table is final.' : 'This table is provisional until confirmed by the control hub.'}</p>` : ''}`;
     document.getElementById('change-team').addEventListener('click', () => { store.set(key, null); viewMyTeam(); });
+    const shareUrl = (() => { const u = new URL(location.origin + location.pathname); if (!s.is_current) u.searchParams.set('year', s.year); u.searchParams.set('team', mine.id); return u.toString() + '#/my-team'; })();
+    const note = document.getElementById('share-note');
+    document.getElementById('share-team').addEventListener('click', async () => {
+      const text = `${mine.name} at the Launton tournament: fixtures, pitch, results and table`;
+      try {
+        if (navigator.share) { await navigator.share({ title: mine.name, text, url: shareUrl }); return; }
+        await navigator.clipboard.writeText(shareUrl); note.textContent = 'Link copied. Paste it into your team chat.';
+      } catch (e) { if (e && e.name !== 'AbortError') note.textContent = shareUrl; }
+    });
+    document.getElementById('qr-team').addEventListener('click', async (e) => {
+      const box = document.getElementById('team-qr');
+      if (!box.hidden) { box.hidden = true; e.target.textContent = 'Show QR code'; return; }
+      try {
+        if (!window.qrcode) await new Promise((ok, no) => { const sc = document.createElement('script'); sc.src = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js'; sc.onload = ok; sc.onerror = no; document.head.appendChild(sc); });
+        const qr = window.qrcode(0, 'M'); qr.addData(shareUrl); qr.make();
+        box.innerHTML = `<div class="team-qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}<strong>${esc(mine.name)}</strong><span class="small">Scan to follow this team</span></div>`;
+        box.hidden = false; e.target.textContent = 'Hide QR code';
+      } catch (err) { note.textContent = 'The QR code could not be loaded. Use Share with parents instead.'; }
+    });
+  }
+
+  // ---------- Volunteer rota ----------
+  const volMine = () => { try { return JSON.parse(store.get('lyfc-volunteer') || '{}'); } catch (e) { return {}; } };
+  async function viewVolunteer(openShift) {
+    const s = await getSettings();
+    const { data: shifts, error } = await db.from('volunteer_shifts').select('*, pitch:pitches(name), people:volunteer_signups(id,display_name)').eq('tournament_id', s.id).order('shift_date').order('start_time').order('role');
+    if (error) throw error;
+    const mine = volMine(), days = [...new Set(shifts.map((x) => x.shift_date))];
+    const card = (x) => { const left = Math.max(x.needed - x.people.length, 0), isMine = x.people.some((p) => mine[p.id]);
+      return `<div class="card vol-card" data-shift="${x.id}">
+        <h3>${esc(x.role)}${x.pitch ? ' · ' + esc(x.pitch.name) : ''}</h3>
+        <div class="when">${hhmm(x.start_time)} to ${hhmm(x.end_time)}</div>
+        ${x.notes ? `<p class="small" style="margin:4px 0 0">${esc(x.notes)}</p>` : ''}
+        <ul class="vol-names">${x.people.map((p) => `<li class="${mine[p.id] ? 'me' : ''}">${esc(p.display_name)}${mine[p.id] ? ' (you)' : ''}</li>`).join('')}${Array.from({ length: left }, () => '<li class="gap">Needed</li>').join('')}</ul>
+        ${isMine ? `<p class="small"><strong>You are signed up. Thank you.</strong> <button type="button" class="link" data-cancel="${x.people.find((p) => mine[p.id]).id}" style="padding:0;margin:0">Take my name off</button></p>`
+          : !x.open_signup ? '<p class="small">Arranged by the club.</p>'
+          : left === 0 ? '<span class="badge full">Full, thank you</span>'
+          : openShift === x.id ? `<form novalidate><div class="field"><label>Your name<input name="name" required maxlength="80" autocomplete="name"></label></div>
+              <div class="field"><label>Mobile number<input name="mobile" type="tel" required maxlength="20" autocomplete="tel"></label></div>
+              <div class="field"><label>Email (optional)<input name="email" type="email" maxlength="120" autocomplete="email"></label></div>
+              <p class="error" hidden role="alert"></p><button type="submit" class="btn">Put my name down</button>
+              <p class="small" style="margin:0">Only your first name and initial is shown on this page. Your number is seen by the organisers only.</p></form>`
+          : `<button type="button" class="btn" data-open="${x.id}">I can help · ${left} ${left === 1 ? 'place' : 'places'} left</button>`}
+      </div>`; };
+    main.innerHTML = `
+      <h1>Volunteer at the tournament</h1>
+      <p class="lede">The tournament is run by volunteers. Pick a slot that suits you and put your name down. Thank you.</p>
+      ${shifts.length ? days.map((d) => `<section class="vol-day"><h2>${esc(fmtDate(d))}</h2><div class="vol-grid">${shifts.filter((x) => x.shift_date === d).map(card).join('')}</div></section>`).join('')
+        : '<p class="empty">The volunteer rota has not been published yet. Please check back soon.</p>'}
+      <p class="small" style="margin-top:16px">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
+    main.onclick = async (e) => {
+      const open = e.target.closest('[data-open]'), cancel = e.target.closest('[data-cancel]');
+      if (open) { await viewVolunteer(Number(open.dataset.open)); main.querySelector('.vol-card form input')?.focus(); }
+      if (cancel) { const id = Number(cancel.dataset.cancel); cancel.disabled = true;
+        const { error: er } = await db.rpc('volunteer_cancel', { p_signup: id, p_token: mine[id] });
+        if (!er) { delete mine[id]; store.set('lyfc-volunteer', JSON.stringify(mine)); }
+        viewVolunteer(); }
+    };
+    main.onsubmit = async (e) => {
+      const form = e.target.closest('.vol-card form'); if (!form) return;
+      e.preventDefault();
+      const err = form.querySelector('.error'), btn = form.querySelector('button[type=submit]'); err.hidden = true;
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+      const fd = new FormData(form); btn.disabled = true;
+      const { data, error: er } = await db.rpc('volunteer_signup', { p_shift: Number(form.closest('.vol-card').dataset.shift), p_name: fd.get('name'), p_mobile: fd.get('mobile'), p_email: fd.get('email') || null });
+      if (er) { err.textContent = er.code === 'P0001' ? er.message : 'Sorry, that did not work. Please try again.'; err.hidden = false; btn.disabled = false; return; }
+      mine[data.id] = data.token; store.set('lyfc-volunteer', JSON.stringify(mine));
+      viewVolunteer();
+    };
   }
 
   // ---------- Rules and refunds ----------
@@ -457,13 +585,16 @@
   async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
     document.querySelectorAll('nav a').forEach((a) => {
       if (a.dataset.route === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    const menu = document.getElementById('more-menu'), moreBtn = document.getElementById('more-btn');
+    if (menu && moreBtn) { menu.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); moreBtn.classList.toggle('has-current', !!menu.querySelector('a[aria-current="page"]')); }
+    main.onclick = null; main.onsubmit = null;
     main.innerHTML = '<p class="loading">Loading…</p>';
     try { await view(); if (ev) window.scrollTo(0, 0); } catch (e) {
       console.error(e);
@@ -472,6 +603,7 @@
     }
   }
   window.addEventListener('hashchange', route);
+  document.getElementById('more-btn')?.addEventListener('click', (e) => { const open = document.getElementById('more-menu').classList.toggle('open'); e.currentTarget.setAttribute('aria-expanded', String(open)); });
   renderSponsorStrip();
   // Header: show the year, and a year picker once there is more than one tournament
   (async () => {
@@ -488,6 +620,6 @@
     } catch (e) { /* header stays as it is */ }
   })();
   // Refresh scores and tables every minute while the page is open
-  setInterval(() => { delete cache.matches; delete cache.standings; delete cache.teams; const k = location.hash.replace(/^#\/?/, ''); if (k === 'fixtures' || k === 'tables' || (k === 'my-team' && document.getElementById('change-team'))) route(); }, 60000);
+  setInterval(() => { delete cache.matches; delete cache.standings; delete cache.teams; const k = location.hash.replace(/^#\/?/, ''); if (k === 'fixtures' || k === 'tables' || (k === '' && document.querySelector('.today')) || (k === 'my-team' && document.getElementById('change-team') && document.getElementById('team-qr')?.hidden !== false)) route(); }, 60000);
   route();
 })();

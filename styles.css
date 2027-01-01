@@ -185,3 +185,44 @@ tr.me td { background: #fffbe0; font-weight: 700; }
 
 .badge.off-site { background: #fef3f2; color: var(--bad); border: 1px solid #fecdca; font-size: 0.65rem; padding: 1px 6px; margin-left: 4px; }
 .match .wo { color: var(--bad); }
+
+/* Menu: everything in one row on a wide screen, the day-to-day links plus a More button on a phone */
+.more-btn { display: none; font: inherit; font-weight: 600; font-size: 0.95rem; color: #fff; background: rgba(255,255,255,0.14); border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.more-btn::after { content: ' \25BE'; }
+.more-btn.has-current { box-shadow: inset 0 -3px 0 var(--accent); }
+.more-menu { display: contents; }
+nav a[data-route="home"] { order: -1; }
+nav a.cta { order: 9; }
+@media (max-width: 860px) {
+  .more-btn { display: inline-block; order: 10; }
+  nav a.cta { order: 9; }
+  .more-menu { display: none; order: 11; flex-basis: 100%; }
+  .more-menu.open { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; }
+  .more-menu a { background: rgba(255,255,255,0.08); }
+  nav a[data-route="home"] { order: 0; }
+}
+/* Tournament day panel on the home page */
+.today { margin-bottom: 8px; }
+.today h1 { margin-bottom: 4px; }
+.today-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 16px; }
+.today-actions .btn { flex: 1 1 140px; text-align: center; padding: 14px 18px; font-size: 1.05rem; }
+.today .mine { border-left: 4px solid var(--accent); }
+.today .now-live { color: var(--good); font-weight: 700; }
+.today td .small { display: block; }
+/* Sharing a team page */
+.share-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 0 0 16px; }
+.team-qr { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; display: inline-flex; flex-direction: column; gap: 6px; align-items: center; margin: 0 0 16px; }
+.team-qr svg { width: 220px; height: 220px; display: block; }
+/* Volunteer rota */
+.vol-day { margin-top: 20px; }
+.vol-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.vol-card h3 { margin: 0 0 2px; }
+.vol-card .when { font-weight: 700; }
+.vol-names { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; padding: 0; list-style: none; }
+.vol-names li { background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 0.85rem; margin: 0; }
+.vol-names li.me { border-color: var(--good); background: #f3faf5; font-weight: 700; }
+.vol-names li.gap { border-style: dashed; color: var(--muted); }
+.vol-card form { margin-top: 10px; display: grid; gap: 8px; }
+.vol-card .error { margin: 0; }
+.badge-pick { display: flex; align-items: center; gap: 12px; }
+.badge-pick img { width: 48px; height: 48px; object-fit: contain; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
