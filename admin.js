@@ -506,7 +506,7 @@
         ${m.stage === 'group' ? '' : `<div class="sc-pens">
           <div class="sc-pens-title"><b>Penalties</b> only if still level. First 3: mark &#10003; scored or &#10007; missed.</div>
           <div class="sc-pens-grid">
-            <span></span><span class="sc-pens-lab three">First 3 kicks</span><span class="sc-pens-lab sd">Sudden death: tally goals</span><span class="sc-pens-lab">Total</span>
+            <span></span><span class="sc-pens-lab three">First 3 kicks</span><span class="sc-pens-lab sd">Sudden death tally</span><span class="sc-pens-lab">Total</span>
             ${[m.home_team_id, m.away_team_id].map((id, i) => `<span class="sc-pens-team">${esc(teamName(id) || (i ? m.away_placeholder : m.home_placeholder) || '')}</span>
             <span class="sc-kicks three">${[1, 2, 3].map((n) => `<i>${n}</i>`).join('')}</span>
             <span class="sc-tally"></span>

@@ -67,8 +67,8 @@ tr.level td { background: #fff8e6; }
 .sc-goal { flex: none; width: 20mm; height: 9.5mm; border: 1.5px solid #000; border-radius: 3px; }
 .sc-pens { border: 1px solid #000; border-radius: 4px; padding: 1.2mm 2mm 1.5mm; background: #f1f1f1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .sc-pens-title { font-size: 7.5pt; margin-bottom: 1mm; }
-.sc-pens-grid { display: grid; grid-template-columns: minmax(0, 24mm) auto minmax(0, 1fr) 8mm; gap: 0.8mm 1.5mm; align-items: center; }
-.sc-pens-lab { font-size: 6.5pt; text-transform: uppercase; letter-spacing: 0.03em; text-align: center; }
+.sc-pens-grid { display: grid; grid-template-columns: minmax(0, 1fr) auto 25mm 8mm; gap: 0.8mm 1.5mm; align-items: center; }
+.sc-pens-lab { white-space: nowrap; font-size: 6.5pt; text-transform: uppercase; letter-spacing: 0.03em; text-align: center; }
 .sc-tally { height: 6mm; border: 1.2px dashed #000; border-radius: 3px; background: #fff; }
 .sc-pens-team { font-size: 7.5pt; font-weight: 700; line-height: 1.05; max-height: 6mm; overflow: hidden; overflow-wrap: anywhere; }
 .sc-kicks { display: flex; gap: 1mm; }
