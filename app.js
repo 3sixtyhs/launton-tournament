@@ -20,7 +20,7 @@
   let tournamentsP = null;
   const getTournaments = () => (tournamentsP ||= db.from('tournaments').select('*').order('year').then((r) => { if (r.error) throw r.error; return r.data; }));
   const getSettings = () => load('settings', async () => {
-    const all = await getTournaments(), want = Number(sessionStorage.getItem('lyfc-year'));
+    const all = await getTournaments(), want = Number(new URLSearchParams(location.search).get('year') || sessionStorage.getItem('lyfc-year'));
     const t = all.find((x) => x.year === want) || all.find((x) => x.is_current) || all[all.length - 1];
     return { data: t, error: t ? null : { message: 'No tournament set up' } };
   });
@@ -457,7 +457,7 @@
       if (pick && all.length > 1) {
         pick.innerHTML = all.slice().reverse().map((t) => `<option value="${t.year}" ${t.id === s.id ? 'selected' : ''}>${t.year}${t.is_current ? '' : ' (past)'}</option>`).join('');
         pick.hidden = false;
-        pick.addEventListener('change', () => { sessionStorage.setItem('lyfc-year', pick.value); sessionStorage.removeItem('lyfc-ag'); location.reload(); });
+        pick.addEventListener('change', () => { sessionStorage.setItem('lyfc-year', pick.value); sessionStorage.removeItem('lyfc-ag'); location.href = location.pathname + '?year=' + encodeURIComponent(pick.value) + '#/'; });
       }
     } catch (e) { /* header stays as it is */ }
   })();

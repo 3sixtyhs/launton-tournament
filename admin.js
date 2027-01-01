@@ -29,13 +29,13 @@
   // ---------- Which year is being worked on ----------
   let TID = null, AGIDS = [], TOURNAMENTS = [];
   async function loadYear() {
-    TOURNAMENTS = await q(db.from('tournaments').select('id,year,name,is_current').order('year'));
+    TOURNAMENTS = await q(db.from('tournaments').select('id,year,name,is_current,archived').order('year'));
     const want = Number(sessionStorage.getItem('lyfc-admin-year'));
     const t = TOURNAMENTS.find((x) => x.year === want) || TOURNAMENTS.find((x) => x.is_current) || TOURNAMENTS[TOURNAMENTS.length - 1];
     TID = t ? t.id : null;
     AGIDS = TID ? (await q(db.from('age_groups').select('id').eq('tournament_id', TID))).map((x) => x.id) : [];
     const pick = document.getElementById('admin-year');
-    pick.innerHTML = TOURNAMENTS.slice().reverse().map((x) => `<option value="${x.year}" ${x.id === TID ? 'selected' : ''}>${x.year}${x.is_current ? ' (live)' : ''}</option>`).join('');
+    pick.innerHTML = TOURNAMENTS.slice().reverse().map((x) => `<option value="${x.year}" ${x.id === TID ? 'selected' : ''}>${x.year}${x.is_current ? ' (live)' : x.archived ? ' (archived)' : ''}</option>`).join('');
   }
 
   // ---------- Sign in ----------
@@ -619,21 +619,66 @@
     });
   }
 
+  // ---------- Tournaments (one per year) ----------
+  async function viewTournaments() {
+    const all = await q(db.from('tournaments').select('*').order('year', { ascending: false }));
+    const ags = await q(db.from('age_groups').select('id,tournament_id'));
+    const counts = {};
+    for (const t of all) { const ids = ags.filter((x) => x.tournament_id === t.id).map((x) => x.id);
+      counts[t.id] = ids.length ? (await db.from('teams').select('id', { count: 'exact', head: true }).in('age_group_id', ids)).count || 0 : 0; }
+    const base = location.origin + location.pathname.replace(/admin\.html$/, '');
+    const status = (t) => (t.is_current ? '<span class="badge confirmed">Live on the public site</span>' : t.archived ? '<span class="badge waiting_list">Archived (hidden)</span>' : '<span class="badge low">Viewable as a past or future year</span>');
+    const latest = all.length ? Math.max(...all.map((t) => t.year)) : new Date().getFullYear();
+    main.innerHTML = `
+      <h1>Tournaments</h1>${notice()}
+      <p class="lede">Each year is its own tournament with its own page, teams, fixtures, results and sponsors. Nothing is ever wiped when you add a new one.</p>
+      <div class="card form" style="margin-bottom:12px">
+        <h3>Create a new tournament</h3>
+        <p class="small">Copies the settings, age groups, caps and fee tiers from the year you choose, with dates moved on to the same weekends. Teams, fixtures, scores and sponsors are not copied. The new tournament is not shown as the live one until you choose to.</p>
+        <form id="new-year" class="toolbar">
+          <div class="field"><label>Year<input name="year" type="number" min="2020" max="2100" value="${latest + 1}" required></label></div>
+          <div class="field"><label>Copy the setup from<select name="from">${all.map((t) => `<option value="${t.year}">${t.year}</option>`).join('')}</select></label></div>
+          <button class="btn" type="submit">Create tournament</button></form>
+      </div>
+      <div class="card table-scroll"><table class="admin"><thead><tr><th>Year</th><th>Name</th><th class="num">Teams</th><th>Status</th><th>Public page</th><th>Actions</th></tr></thead>
+      <tbody>${all.map((t) => `<tr data-id="${t.id}" data-year="${t.year}">
+        <td><strong>${t.year}</strong></td><td>${esc(t.name)}</td><td class="num">${counts[t.id]}</td><td>${status(t)}</td>
+        <td>${t.archived ? '<span class="small">Hidden</span>' : `<a href="${esc(base)}?year=${t.year}" target="_blank" rel="noopener">${esc(base.replace(/^https?:\/\//, ''))}?year=${t.year}</a>`}</td>
+        <td><div class="actions">
+          <button data-act="open" ${t.id === TID ? 'disabled' : ''}>${t.id === TID ? 'Working on this year' : 'Work on this year'}</button>
+          ${t.is_current ? '' : `<button class="primary" data-act="live" ${t.archived ? 'disabled' : ''}>Make live</button>`}
+          ${t.is_current ? '' : t.archived ? '<button data-act="restore">Restore</button>' : '<button data-act="archive">Archive</button>'}
+        </div></td></tr>`).join('')}</tbody></table></div>
+      <p class="small" style="margin-top:10px"><strong>Live</strong> is the year people see when they open the site. <strong>Archive</strong> hides a year from the public site and its year picker but keeps everything, and Restore brings it back. The live year cannot be archived.</p>`;
+    document.getElementById('new-year').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target), year = Number(fd.get('year'));
+      const { error } = await db.rpc('start_tournament', { p_year: year, p_from_year: Number(fd.get('from')) });
+      if (error) return fail(error);
+      sessionStorage.setItem('lyfc-admin-year', String(year)); fxSession = '';
+      flash = `The ${year} tournament is created and you are now working on it. Check the dates on the Age groups tab and the fee dates, then make it live when you are ready.`;
+      await loadYear(); await viewTournaments();
+    });
+    main.querySelector('table.admin').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const tr = btn.closest('tr'), id = Number(tr.dataset.id), year = tr.dataset.year, act = btn.dataset.act;
+      try {
+        if (act === 'open') { sessionStorage.setItem('lyfc-admin-year', year); fxSession = ''; flash = `Now working on ${year}.`; }
+        if (act === 'live') { if (!armed(btn)) return; await q(db.from('tournaments').update({ is_current: false }).eq('is_current', true)); await q(db.from('tournaments').update({ is_current: true }).eq('id', id)); flash = `${year} is now the live tournament on the public site.`; }
+        if (act === 'archive') { if (!armed(btn)) return; await q(db.from('tournaments').update({ archived: true }).eq('id', id)); flash = `${year} is archived. It is hidden from the public site but nothing has been deleted.`; }
+        if (act === 'restore') { await q(db.from('tournaments').update({ archived: false }).eq('id', id)); flash = `${year} is visible on the public site again.`; }
+        await loadYear(); await viewTournaments();
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Settings ----------
   async function viewSettings() {
     const s = await q(db.from('tournaments').select('*').eq('id', TID).single());
     const num = (name, label) => `<div class="field"><label>${label}<input type="number" min="0" max="120" name="${name}" value="${esc(s[name])}"></label></div>`;
     main.innerHTML = `
       <h1>Settings</h1>${notice()}
-      <div class="card form" style="margin-bottom:12px">
-        <h3>Tournament year: ${esc(s.year)}</h3>
-        <p class="small">${s.is_current ? 'This is the year shown on the public site.' : 'The public site is showing a different year. This one is only visible through the year picker.'}</p>
-        <div class="actions">${s.is_current ? '' : '<button class="primary" id="make-current" type="button">Show this year on the public site</button>'}</div>
-        <h3>Start another year</h3>
-        <p class="small">Copies this year's settings, age groups, caps and fee tiers, with the dates moved on to the same weekends. Teams, fixtures, scores and sponsors are not copied, and nothing from this year is changed.</p>
-        <form id="new-year" class="toolbar"><div class="field"><label>Year<input name="year" type="number" min="2020" max="2100" value="${Number(s.year) + 1}" required></label></div>
-          <button class="btn secondary" type="submit">Start this year</button></form>
-      </div>
+      <p class="lede">These settings are for the ${esc(s.year)} tournament. Create or archive tournaments on the Tournaments tab.</p>
       <form id="set" class="card form">
         <h3>Tournament</h3>
         <div class="field"><label>Name<input name="name" value="${esc(s.name)}" required maxlength="100"></label></div>
@@ -655,18 +700,6 @@
         <div class="field"><label>Sponsor form link<input name="sponsor_form_url" type="url" value="${esc(s.sponsor_form_url || '')}"></label></div>
         <button class="btn" type="submit">Save settings</button>
       </form>`;
-    document.getElementById('make-current')?.addEventListener('click', async () => {
-      try { await q(db.from('tournaments').update({ is_current: false }).eq('is_current', true)); await q(db.from('tournaments').update({ is_current: true }).eq('id', TID));
-        flash = `${s.year} is now the year shown on the public site.`; await loadYear(); await viewSettings(); } catch (err) { fail(err); }
-    });
-    document.getElementById('new-year').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const year = Number(new FormData(e.target).get('year'));
-      const { error } = await db.rpc('start_tournament', { p_year: year, p_from_year: s.year });
-      if (error) return fail(error);
-      sessionStorage.setItem('lyfc-admin-year', String(year)); fxSession = '';
-      flash = `${year} is set up. Check the dates on the Age groups tab, then the fee dates.`; await loadYear(); await viewSettings();
-    });
     document.getElementById('set').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target), patch = { name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
@@ -676,7 +709,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
