@@ -57,6 +57,12 @@
         <div class="fact"><dt>Entry fee</dt><dd>${fee ? esc(fmtMoney(fee.price_pence)) + ' per team' : 'Entries closed'}</dd></div>
       </dl>
       ${fee ? `<p class="small">Current price applies until ${esc(fmtDate(fee.valid_until))}.</p>` : ''}
+      <h2>Entry fees</h2>
+      <div class="card table-scroll"><table>
+        <thead><tr><th>Entry</th><th>Enter by</th><th>Per team</th></tr></thead>
+        <tbody>${fees.map((f) => `<tr${fee && f.id === fee.id ? ' class="cup"' : ''}><td>${esc(f.label)}${fee && f.id === fee.id ? ' <span class="badge open">Current</span>' : ''}</td><td>${esc(fmtDate(f.valid_until))}</td><td>${esc(fmtMoney(f.price_pence))}</td></tr>`).join('')}</tbody>
+      </table></div>
+      <p class="small">Entry fees are paid online when you sign up. Places in each age group are limited. Please read the <a href="#/refunds">refund policy</a> before entering.</p>
       <h2>Which day does each age group play?</h2>
       <div class="card table-scroll"><table>
         <thead><tr><th>Day</th><th>Morning</th><th>Afternoon</th></tr></thead>
@@ -66,7 +72,7 @@
         <ul>
           <li>All age groups play six-a-side, in groups of six teams.</li>
           <li>Group games last ${s.group_match_mins} minutes. Semi-finals and finals last ${s.knockout_match_mins} minutes.</li>
-          <li>A win is worth ${s.points_win} points and a draw ${s.points_draw}. Tables are ordered by points, then goal difference, goals scored and head to head.</li>
+          <li>A win is worth ${s.points_win} points and a draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded.</li>
           <li>After the group games, teams go into a Cup or a Plate competition, each with semi-finals and a final.</li>
           <li>Academy, development centre, JPL and MJPL teams are not eligible to enter.</li>
           <li><a href="#/rules">Read the full tournament rules</a> and the <a href="#/refunds">refund policy</a>.</li>
@@ -148,22 +154,33 @@
   // ---------- Tables ----------
   async function viewTables() {
     const [ags, groups, standings, matches] = await Promise.all([getAgeGroups(), getGroups(), getStandings(), getMatches()]);
-    const h2h = (a, b) => {
-      let diff = 0;
-      matches.forEach((m) => {
-        if (m.stage !== 'group' || m.status !== 'final' || m.home_score == null || m.away_score == null) return;
-        if (m.home_team_id === a.team_id && m.away_team_id === b.team_id) diff += m.home_score - m.away_score;
-        if (m.home_team_id === b.team_id && m.away_team_id === a.team_id) diff += m.away_score - m.home_score;
+    // Points, then head to head among the tied teams (mini-league), then goal difference, goals scored, fewest conceded
+    const orderGroup = (rows) => {
+      const byPts = {};
+      rows.forEach((r) => (byPts[r.points] ||= []).push(r));
+      const mini = {};
+      Object.values(byPts).forEach((tied) => {
+        const ids = new Set(tied.map((r) => r.team_id));
+        tied.forEach((r) => { mini[r.team_id] = 0; });
+        if (tied.length < 2) return;
+        matches.forEach((m) => {
+          if (m.stage !== 'group' || m.status !== 'final' || m.home_score == null || m.away_score == null) return;
+          if (!ids.has(m.home_team_id) || !ids.has(m.away_team_id)) return;
+          if (m.home_score > m.away_score) mini[m.home_team_id] += 3;
+          else if (m.home_score < m.away_score) mini[m.away_team_id] += 3;
+          else { mini[m.home_team_id] += 1; mini[m.away_team_id] += 1; }
+        });
       });
-      return diff;
+      return rows.slice().sort((a, b) => b.points - a.points || mini[b.team_id] - mini[a.team_id]
+        || b.goal_difference - a.goal_difference || b.goals_for - a.goals_for || a.goals_against - b.goals_against
+        || a.team_name.localeCompare(b.team_name));
     };
     const id = pickedAge(ags);
     const ag = ags.find((a) => a.id === id);
     const gs = groups.filter((g) => g.age_group_id === id);
     const twoGroups = gs.length === 2;
     const table = (g) => {
-      const rows = standings.filter((r) => r.group_id === g.id).sort((a, b) =>
-        b.points - a.points || b.goal_difference - a.goal_difference || b.goals_for - a.goals_for || h2h(b, a) || a.team_name.localeCompare(b.team_name));
+      const rows = orderGroup(standings.filter((r) => r.group_id === g.id));
       if (!rows.length) return `<div class="card"><h3>${esc(g.name)}</h3><p class="small">Teams will appear here once the groups are drawn.</p></div>`;
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>

@@ -44,6 +44,17 @@ window.LYFC_CONTENT = {
         <li>Penalty shootout competition.</li>
       </ul>
     </div>
+    <h2>Important information for clubs</h2>
+    <div class="card"><ul>
+      <li>All teams must register a list of players at the registration desk on arrival.</li>
+      <li>Clubs must make sure parental permission is in place for children to take part, in line with their club policies.</li>
+      <li>Make sure photographic permission is in place for your club. There will be social media coverage during the competition.</li>
+      <li>Coaches must know the number and location of their players at all times, be aware of any medical requirements and have access to contact information.</li>
+      <li>Players need water bottles, shin pads and sun cream.</li>
+      <li>Only nominated players and officials should be on the playing area.</li>
+      <li>The organising committee reserves the right to refuse or withdraw entries where it believes this is necessary for the fairness and integrity of the competition.</li>
+      <li>If you have a query during the tournament, visit the control hub.</li>
+    </ul></div>
     <h2>First aid</h2>
     <div class="card"><p>The club will have dedicated first aiders and a defibrillator at the tournament on every day. Each team must also bring its own qualified first aider and first aid kit.</p></div>
     <h2>Dogs</h2>
@@ -76,7 +87,7 @@ window.LYFC_CONTENT = {
     </ul>
     <div class="table-scroll"><table>
       <thead><tr><th>Age group</th><th>Ball size</th></tr></thead>
-      <tbody><tr><td>U7s to U10s</td><td>Size 3</td></tr><tr><td>U11s to U14s</td><td>Size 4</td></tr><tr><td>U15s</td><td>Size 5</td></tr></tbody>
+      <tbody><tr><td>U7s to U11s</td><td>Size 3</td></tr><tr><td>U12s and U13s</td><td>Size 4</td></tr><tr><td>U14s and U15s</td><td>Size 5</td></tr></tbody>
     </table></div></div>
     <h2>Playing rules</h2>
     <div class="card"><ul>
@@ -100,7 +111,13 @@ window.LYFC_CONTENT = {
     <h2>Points and league positions</h2>
     <div class="card">
       <p>${s.points_win} points for a win and ${s.points_draw} point for a draw. If teams finish level on points, positions are decided in this order:</p>
-      <ol><li>Goal difference</li><li>Goals scored</li><li>Head to head</li><li>Best of 3 penalties</li><li>Sudden-death penalties</li></ol>
+      <ol>
+        <li>Head-to-head result between the tied teams (a mini-league of the games between them if three or more are tied)</li>
+        <li>Goal difference</li><li>Goals scored</li><li>Fewest goals conceded</li>
+        <li>Coin toss or drawing of lots by the tournament director</li>
+      </ol>
+      <p><strong>No penalty shoot-outs are used to decide league positions.</strong></p>
+      <p>Where an age group has three leagues, the best runners-up and best third-placed teams are compared across leagues on points, then goal difference, goals scored, fewest goals conceded, then coin toss or drawing of lots.</p>
       <p>The winning team is responsible for taking the score card to the control hub so the result can be processed.</p>
     </div>
     <h2>Semi-finals and finals</h2>
@@ -147,6 +164,10 @@ window.LYFC_CONTENT = {
     <div class="card">
       <p>Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a> with your payment details and the reason for your request. Refunds are processed within 14 business days of the request.</p>
       <p>The £1 deduction covers the transaction fees charged to the club.</p>
+    </div>
+    <h2>Ineligible entries</h2>
+    <div class="card">
+      <p>The tournament is not open to academies, development centres, JPL or MJPL teams. Where an entry is found to be ineligible, the organisers will withdraw it and refund the entry fee, minus the £1 transaction fee. Entries withdrawn on the day of the tournament will not be refunded.</p>
     </div>
     <h2>Weather and cancellation</h2>
     <div class="card">
