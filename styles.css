@@ -186,21 +186,15 @@ tr.me td { background: #fffbe0; font-weight: 700; }
 .badge.off-site { background: #fef3f2; color: var(--bad); border: 1px solid #fecdca; font-size: 0.65rem; padding: 1px 6px; margin-left: 4px; }
 .match .wo { color: var(--bad); }
 
-/* Menu: everything in one row on a wide screen, the day-to-day links plus a More button on a phone */
-.more-btn { display: none; font: inherit; font-weight: 600; font-size: 0.95rem; color: #fff; background: rgba(255,255,255,0.14); border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+/* Menu: the day-to-day links are always showing, the rest sit behind a More button */
+.more-btn { display: inline-block; order: 10; font: inherit; font-weight: 600; font-size: 0.95rem; color: #fff; background: rgba(255,255,255,0.14); border: 0; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
 .more-btn::after { content: ' \25BE'; }
 .more-btn.has-current { box-shadow: inset 0 -3px 0 var(--accent); }
-.more-menu { display: contents; }
-nav a[data-route="home"] { order: -1; }
 nav a.cta { order: 9; }
-@media (max-width: 860px) {
-  .more-btn { display: inline-block; order: 10; }
-  nav a.cta { order: 9; }
-  .more-menu { display: none; order: 11; flex-basis: 100%; }
-  .more-menu.open { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; }
-  .more-menu a { background: rgba(255,255,255,0.08); }
-  nav a[data-route="home"] { order: 0; }
-}
+.more-menu { display: none; order: 11; flex-basis: 100%; }
+.more-menu.open { display: flex; flex-wrap: wrap; gap: 4px; padding-top: 6px; }
+.more-menu a { background: rgba(255,255,255,0.08); }
+@media (max-width: 640px) { .more-menu.open { display: grid; grid-template-columns: 1fr 1fr; } }
 /* Tournament day panel on the home page */
 .today { margin-bottom: 8px; }
 .today h1 { margin-bottom: 4px; }
