@@ -80,10 +80,12 @@
     const s = input.settings, P = input.pitchIds.length, rows = [];
     const at = (mins) => londonISO(input.date, input.start, mins);
     const pitchNext = input.pitchIds.map(() => 0);
+    const agPitches = {};
     let gi = 0;
     input.ageGroups.forEach((ag) => ag.groups.forEach((g) => {
       if (g.teamIds.length < 2) return;
       const p = gi++ % P;
+      (agPitches[ag.id] ||= []).includes(p) || agPitches[ag.id].push(p);
       orderMatches(roundRobin(g.teamIds)).forEach(([home, away], i) => {
         rows.push({ age_group_id: ag.id, stage: 'group', group_id: g.id, match_code: null,
           home_team_id: home, away_team_id: away, home_placeholder: null, away_placeholder: null,
@@ -119,13 +121,22 @@
       finals.push({ ag, stage: 'plate_final', code: 'PF', m: ['Winner plate semi-final 1', 'Winner plate semi-final 2'] });
     });
     const slot = s.knockout_match_mins + s.gap_mins;
-    const place = (list, startMins) => {
-      list.forEach((k, i) => rows.push({ age_group_id: k.ag.id, stage: k.stage, group_id: null, match_code: `${codeOf(k.ag)}-${k.code}`,
-        home_team_id: null, away_team_id: null, home_placeholder: k.m[0], away_placeholder: k.m[1],
-        pitch_id: input.pitchIds[i % P], kickoff: at(startMins + Math.floor(i / P) * slot), duration_mins: s.knockout_match_mins }));
-      return list.length ? startMins + Math.ceil(list.length / P) * slot - s.gap_mins : startMins;
-    };
+    const row = (k, p, mins) => rows.push({ age_group_id: k.ag.id, stage: k.stage, group_id: null, match_code: `${codeOf(k.ag)}-${k.code}`,
+      home_team_id: null, away_team_id: null, home_placeholder: k.m[0], away_placeholder: k.m[1],
+      pitch_id: input.pitchIds[p], kickoff: at(mins), duration_mins: s.knockout_match_mins });
     const semiStart = groupEnd + s.gap_before_semis_mins;
+    // Knockout games stay on the pitches that age group used for its groups, unless age groups had to share pitches
+    const used = Object.values(agPitches).flat(), shared = new Set(used).size !== used.length;
+    const place = (list, startMins) => {
+      let slots = 0;
+      if (shared) { list.forEach((k, i) => row(k, i % P, startMins + Math.floor(i / P) * slot)); slots = Math.ceil(list.length / P); }
+      else {
+        const seen = {};
+        list.forEach((k) => { const ps = agPitches[k.ag.id], i = seen[k.ag.id] = (seen[k.ag.id] ?? -1) + 1;
+          row(k, ps[i % ps.length], startMins + Math.floor(i / ps.length) * slot); slots = Math.max(slots, Math.floor(i / ps.length) + 1); });
+      }
+      return list.length ? startMins + slots * slot - s.gap_mins : startMins;
+    };
     const semiEnd = place(semis, semiStart);
     const finalEnd = place(finals, semiEnd + s.gap_before_finals_mins);
     return { rows, groupEnd, semiStart, finalEnd: finals.length ? finalEnd : groupEnd };
