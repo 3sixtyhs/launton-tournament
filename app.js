@@ -66,11 +66,13 @@
         <ul>
           <li>All age groups play six-a-side, in groups of six teams.</li>
           <li>Group games last ${s.group_match_mins} minutes. Semi-finals and finals last ${s.knockout_match_mins} minutes.</li>
-          <li>A win is worth ${s.points_win} points and a draw ${s.points_draw}. Tables are ordered by points, then goal difference, then goals scored.</li>
+          <li>A win is worth ${s.points_win} points and a draw ${s.points_draw}. Tables are ordered by points, then goal difference, goals scored and head to head.</li>
           <li>After the group games, teams go into a Cup or a Plate competition, each with semi-finals and a final.</li>
           <li>Academy, development centre, JPL and MJPL teams are not eligible to enter.</li>
+          <li><a href="#/rules">Read the full tournament rules</a> and the <a href="#/refunds">refund policy</a>.</li>
         </ul>
       </div>
+      ${window.LYFC_CONTENT.onTheDay}
       ${pages.map((p) => `<h2>${esc(p.title)}</h2><div class="card">${esc(p.body).replace(/\n/g, '<br>')}</div>`).join('')}
       <h2>Questions</h2>
       <p>Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
@@ -145,14 +147,23 @@
 
   // ---------- Tables ----------
   async function viewTables() {
-    const [ags, groups, standings] = await Promise.all([getAgeGroups(), getGroups(), getStandings()]);
+    const [ags, groups, standings, matches] = await Promise.all([getAgeGroups(), getGroups(), getStandings(), getMatches()]);
+    const h2h = (a, b) => {
+      let diff = 0;
+      matches.forEach((m) => {
+        if (m.stage !== 'group' || m.status !== 'final' || m.home_score == null || m.away_score == null) return;
+        if (m.home_team_id === a.team_id && m.away_team_id === b.team_id) diff += m.home_score - m.away_score;
+        if (m.home_team_id === b.team_id && m.away_team_id === a.team_id) diff += m.away_score - m.home_score;
+      });
+      return diff;
+    };
     const id = pickedAge(ags);
     const ag = ags.find((a) => a.id === id);
     const gs = groups.filter((g) => g.age_group_id === id);
     const twoGroups = gs.length === 2;
     const table = (g) => {
       const rows = standings.filter((r) => r.group_id === g.id).sort((a, b) =>
-        b.points - a.points || b.goal_difference - a.goal_difference || b.goals_for - a.goals_for || a.team_name.localeCompare(b.team_name));
+        b.points - a.points || b.goal_difference - a.goal_difference || b.goals_for - a.goals_for || h2h(b, a) || a.team_name.localeCompare(b.team_name));
       if (!rows.length) return `<div class="card"><h3>${esc(g.name)}</h3><p class="small">Teams will appear here once the groups are drawn.</p></div>`;
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
@@ -175,16 +186,20 @@
     bindPicker(viewTables);
   }
 
+  // ---------- Rules and refunds ----------
+  async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
+  async function viewRefunds() { main.innerHTML = window.LYFC_CONTENT.refunds; }
+
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables] };
-  async function route() {
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
     document.querySelectorAll('nav a').forEach((a) => {
       if (a.dataset.route === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
     main.innerHTML = '<p class="loading">Loading…</p>';
-    try { await view(); } catch (e) {
+    try { await view(); if (ev) window.scrollTo(0, 0); } catch (e) {
       console.error(e);
       cache = {};
       main.innerHTML = '<p class="error">Sorry, the tournament information could not be loaded. Please refresh the page or try again shortly.</p>';
