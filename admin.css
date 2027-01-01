@@ -72,3 +72,6 @@ table.sc-teams td.box::after { content: ''; display: block; height: 11mm; border
 .league table.admin th { white-space: nowrap; }
 .error.toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 50; max-width: min(92vw, 640px); margin: 0; box-shadow: 0 6px 24px rgba(0,0,0,0.2); font-weight: 600; }
 @media (max-width: 600px) { .league-tables { grid-template-columns: 1fr; } }
+
+#admin-year { min-height: 36px; padding: 4px 8px; border-radius: 8px; border: 0; font-weight: 700; }
+table.admin select { min-height: 34px; padding: 4px 6px; }

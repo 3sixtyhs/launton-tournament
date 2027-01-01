@@ -158,15 +158,17 @@ window.LYFC_CONTENT = {
       <li>Appeals must be lodged within 10 minutes of the end of the match, with £10, which is returned if the appeal is upheld.</li>
     </ul></div>`,
 
-  refunds: `
+  refunds: (s) => { const d = (x) => new Date(x + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    const next = (x) => { const n = new Date(x + 'T12:00:00'); n.setDate(n.getDate() + 1); return n.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
+    return `
     <h1>Refund policy</h1>
     <p class="lede">How refunds work if your team can no longer take part.</p>
     <div class="card table-scroll"><table>
       <thead><tr><th>When you ask</th><th>Refund</th></tr></thead>
       <tbody>
-        <tr><td>On or before 28 February 2027</td><td>Full refund, minus a £1 transaction fee</td></tr>
-        <tr><td>1 March to 31 March 2027</td><td>50% of the amount paid, minus a £1 transaction fee</td></tr>
-        <tr><td>1 April 2027 onwards</td><td>No refund</td></tr>
+        <tr><td>On or before ${d(s.refund_full_until)}</td><td>Full refund, minus a £1 transaction fee</td></tr>
+        <tr><td>${next(s.refund_full_until)} to ${d(s.refund_half_until)}</td><td>50% of the amount paid, minus a £1 transaction fee</td></tr>
+        <tr><td>${next(s.refund_half_until)} onwards</td><td>No refund</td></tr>
       </tbody></table></div>
     <h2>How to request a refund</h2>
     <div class="card">
@@ -182,5 +184,5 @@ window.LYFC_CONTENT = {
       <p>No refunds are given if the tournament, or any part of it, is cancelled, delayed or abandoned because of bad weather or circumstances beyond the organisers' control.</p>
       <p>Where possible, the organisers will make reasonable efforts to rearrange fixtures, adjust schedules or reschedule the tournament in whole or in part. This cannot be guaranteed, and no refund is payable if rescheduling is not possible.</p>
       <p>By entering the tournament, teams acknowledge and accept this risk.</p>
-    </div>`
+    </div>`; }
 };

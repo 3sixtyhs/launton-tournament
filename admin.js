@@ -26,6 +26,18 @@
     return false;
   }
 
+  // ---------- Which year is being worked on ----------
+  let TID = null, AGIDS = [], TOURNAMENTS = [];
+  async function loadYear() {
+    TOURNAMENTS = await q(db.from('tournaments').select('id,year,name,is_current').order('year'));
+    const want = Number(sessionStorage.getItem('lyfc-admin-year'));
+    const t = TOURNAMENTS.find((x) => x.year === want) || TOURNAMENTS.find((x) => x.is_current) || TOURNAMENTS[TOURNAMENTS.length - 1];
+    TID = t ? t.id : null;
+    AGIDS = TID ? (await q(db.from('age_groups').select('id').eq('tournament_id', TID))).map((x) => x.id) : [];
+    const pick = document.getElementById('admin-year');
+    pick.innerHTML = TOURNAMENTS.slice().reverse().map((x) => `<option value="${x.year}" ${x.id === TID ? 'selected' : ''}>${x.year}${x.is_current ? ' (live)' : ''}</option>`).join('');
+  }
+
   // ---------- Sign in ----------
   function viewLogin(message) {
     nav.hidden = true;
@@ -61,9 +73,9 @@
   let entryFilter = { ag: '', status: '' };
   async function viewEntries() {
     const [ags, teams, fees] = await Promise.all([
-      q(db.from('age_groups').select('*').order('sort_order')),
-      q(db.from('teams').select('*, team_private(*), club:clubs(name), age_group:age_groups(name, sort_order)').order('created_at')),
-      q(db.from('fee_tiers').select('*').order('valid_until')),
+      q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('teams').select('*, team_private(*), club:clubs(name), age_group:age_groups(name, sort_order)').in('age_group_id', AGIDS).order('created_at')),
+      q(db.from('fee_tiers').select('*').eq('tournament_id', TID).order('valid_until')),
     ]);
     const today = new Date().toISOString().slice(0, 10);
     const fee = fees.find((f) => f.valid_until >= today) || fees[fees.length - 1];
@@ -177,9 +189,9 @@
 
   async function viewFixtures() {
     const [s, ags, groups, teams, pitches, matches] = await Promise.all([
-      q(db.from('tournament_settings').select('*').single()), q(db.from('age_groups').select('*').order('sort_order')),
-      q(db.from('groups').select('*').order('sort_order')), q(db.from('teams').select('id,name,club_id,age_group_id,group_id,status,club:clubs(name)').eq('status', 'confirmed').order('name')),
-      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id'))]);
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('id,name,club_id,age_group_id,group_id,status,club:clubs(name)').in('age_group_id', AGIDS).eq('status', 'confirmed').order('name')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
     const [date, sess] = fxSession.split('|');
@@ -286,9 +298,9 @@
   const T = window.LYFC_STANDINGS;
   async function viewScores() {
     const [s, ags, groups, teams, pitches, allMatches] = await Promise.all([
-      q(db.from('tournament_settings').select('*').single()), q(db.from('age_groups').select('*').order('sort_order')),
-      q(db.from('groups').select('*').order('sort_order')), q(db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position').eq('status', 'confirmed')),
-      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id'))]);
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position').in('age_group_id', AGIDS).eq('status', 'confirmed')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
     const [date, sess] = fxSession.split('|');
@@ -472,8 +484,8 @@
   let cardPitch = '';
   async function viewScoreCards() {
     const [ags, groups, teams, pitches, allMatches, sponsors] = await Promise.all([
-      q(db.from('age_groups').select('*').order('sort_order')), q(db.from('groups').select('*')), q(db.from('teams').select('id,name')),
-      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id')), q(db.from('sponsors').select('kind,pitch_id,name,status'))]);
+      q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')), q(db.from('groups').select('*').in('age_group_id', AGIDS)), q(db.from('teams').select('id,name').in('age_group_id', AGIDS)),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff').order('pitch_id')), q(db.from('sponsors').select('kind,pitch_id,name,status').eq('tournament_id', TID))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
     const [date, sess] = fxSession.split('|');
@@ -512,14 +524,15 @@
 
   // ---------- Age groups ----------
   async function viewAgeGroups() {
-    const [ags, teams] = await Promise.all([q(db.from('age_groups').select('*').order('sort_order')), q(db.from('teams').select('age_group_id,status'))]);
+    const [ags, teams] = await Promise.all([q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')), q(db.from('teams').select('age_group_id,status').in('age_group_id', AGIDS))]);
     const n = (id, ...st) => teams.filter((t) => t.age_group_id === id && st.includes(t.status)).length;
     main.innerHTML = `
       <h1>Age groups</h1>${notice()}
-      <p class="lede">Change the number of places, or close entries for an age group. Changes apply straight away.</p>
+      <p class="lede">Change the day, session or number of places, or close entries for an age group. Press Save on the row. Moving an age group to another day does not move fixtures already made.</p>
       <div class="card table-scroll"><table class="admin"><thead><tr><th>Age group</th><th>Day</th><th class="num">Places taken</th><th class="num">Waiting</th><th>Places (cap)</th><th>Entries open</th><th>Waiting list</th><th></th></tr></thead>
       <tbody>${ags.map((a) => `<tr data-id="${a.id}">
-        <td><strong>${esc(a.name)}</strong></td><td>${esc(a.match_date || '')} ${esc(a.session || '')}</td>
+        <td><strong>${esc(a.name)}</strong></td><td><input type="date" name="date" value="${esc(a.match_date || '')}" style="width:150px" aria-label="Day for ${esc(a.name)}">
+          <select name="sess" aria-label="Session for ${esc(a.name)}"><option value="AM" ${a.session === 'AM' ? 'selected' : ''}>Morning</option><option value="PM" ${a.session === 'PM' ? 'selected' : ''}>Afternoon</option></select></td>
         <td class="num">${n(a.id, 'pending', 'confirmed')}</td><td class="num">${n(a.id, 'waiting_list')}</td>
         <td><input type="number" min="0" max="60" name="cap" value="${a.team_cap}" aria-label="Places for ${esc(a.name)}"></td>
         <td><input type="checkbox" name="open" ${a.entries_open ? 'checked' : ''} aria-label="Entries open for ${esc(a.name)}"></td>
@@ -529,7 +542,7 @@
       const btn = e.target.closest('button[data-act=save]'); if (!btn) return;
       const tr = btn.closest('tr');
       try {
-        await q(db.from('age_groups').update({ team_cap: Number(tr.querySelector('[name=cap]').value), entries_open: tr.querySelector('[name=open]').checked,
+        await q(db.from('age_groups').update({ match_date: tr.querySelector('[name=date]').value || null, session: tr.querySelector('[name=sess]').value, team_cap: Number(tr.querySelector('[name=cap]').value), entries_open: tr.querySelector('[name=open]').checked,
           waiting_list: tr.querySelector('[name=wl]').checked }).eq('id', Number(tr.dataset.id)));
         flash = 'Saved.'; await viewAgeGroups();
       } catch (err) { fail(err); }
@@ -539,7 +552,7 @@
   // ---------- Sponsors ----------
   async function viewSponsors() {
     const [sponsors, ags, pitches] = await Promise.all([
-      q(db.from('sponsors').select('*, sponsor_private(*)').order('id')), q(db.from('age_groups').select('id,name').order('sort_order')), q(db.from('pitches').select('id,name').order('sort_order'))]);
+      q(db.from('sponsors').select('*, sponsor_private(*)').eq('tournament_id', TID).order('id')), q(db.from('age_groups').select('id,name').eq('tournament_id', TID).order('sort_order')), q(db.from('pitches').select('id,name').order('sort_order'))]);
     const usedP = new Set(sponsors.map((s) => s.pitch_id)), usedA = new Set(sponsors.map((s) => s.age_group_id));
     const what = (s) => s.kind === 'pitch' ? pitches.find((p) => p.id === s.pitch_id)?.name : s.kind === 'age_group' ? ags.find((a) => a.id === s.age_group_id)?.name : 'General';
     const logoSrc = (u) => (/^sponsors\/[\w.-]+$/.test(u || '') || /^https:\/\//.test(u || '') ? u : '');
@@ -585,7 +598,7 @@
           if (up.error) throw up.error;
           logo_url = db.storage.from('logos').getPublicUrl(path).data.publicUrl;
         }
-        const sp = await q(db.from('sponsors').insert({ kind, pitch_id: kind === 'pitch' ? Number(tid) : null, age_group_id: kind === 'age_group' ? Number(tid) : null,
+        const sp = await q(db.from('sponsors').insert({ tournament_id: TID, kind, pitch_id: kind === 'pitch' ? Number(tid) : null, age_group_id: kind === 'age_group' ? Number(tid) : null,
           name: fd.get('name').trim(), website: fd.get('website') || null, logo_url, status: fd.get('approved') === 'on' ? 'approved' : 'pending' }).select('id').single());
         await q(db.from('sponsor_private').insert({ sponsor_id: sp.id, contact_name: fd.get('contact') || null, email: fd.get('email') || null,
           payment_status: fd.get('pay'), payment_source: fd.get('pay') === 'paid' ? 'manual' : null }));
@@ -608,11 +621,27 @@
 
   // ---------- Settings ----------
   async function viewSettings() {
-    const s = await q(db.from('tournament_settings').select('*').single());
+    const s = await q(db.from('tournaments').select('*').eq('id', TID).single());
     const num = (name, label) => `<div class="field"><label>${label}<input type="number" min="0" max="120" name="${name}" value="${esc(s[name])}"></label></div>`;
     main.innerHTML = `
       <h1>Settings</h1>${notice()}
+      <div class="card form" style="margin-bottom:12px">
+        <h3>Tournament year: ${esc(s.year)}</h3>
+        <p class="small">${s.is_current ? 'This is the year shown on the public site.' : 'The public site is showing a different year. This one is only visible through the year picker.'}</p>
+        <div class="actions">${s.is_current ? '' : '<button class="primary" id="make-current" type="button">Show this year on the public site</button>'}</div>
+        <h3>Start another year</h3>
+        <p class="small">Copies this year's settings, age groups, caps and fee tiers, with the dates moved on to the same weekends. Teams, fixtures, scores and sponsors are not copied, and nothing from this year is changed.</p>
+        <form id="new-year" class="toolbar"><div class="field"><label>Year<input name="year" type="number" min="2020" max="2100" value="${Number(s.year) + 1}" required></label></div>
+          <button class="btn secondary" type="submit">Start this year</button></form>
+      </div>
       <form id="set" class="card form">
+        <h3>Tournament</h3>
+        <div class="field"><label>Name<input name="name" value="${esc(s.name)}" required maxlength="100"></label></div>
+        <div class="field"><label>Venue<input name="venue" value="${esc(s.venue)}" required maxlength="200"></label></div>
+        <div class="grid-form">
+          <div class="field"><label>Full refund until<input name="refund_full_until" type="date" value="${esc(s.refund_full_until || '')}"></label></div>
+          <div class="field"><label>Half refund until<input name="refund_half_until" type="date" value="${esc(s.refund_half_until || '')}"></label></div>
+        </div>
         <h3>Entries</h3>
         <label class="switch"><input type="checkbox" name="signup_open" ${s.signup_open ? 'checked' : ''}> Teams can enter on this site</label>
         <p class="small">When this is off, the Enter page sends people to the link below.</p>
@@ -626,11 +655,23 @@
         <div class="field"><label>Sponsor form link<input name="sponsor_form_url" type="url" value="${esc(s.sponsor_form_url || '')}"></label></div>
         <button class="btn" type="submit">Save settings</button>
       </form>`;
+    document.getElementById('make-current')?.addEventListener('click', async () => {
+      try { await q(db.from('tournaments').update({ is_current: false }).eq('is_current', true)); await q(db.from('tournaments').update({ is_current: true }).eq('id', TID));
+        flash = `${s.year} is now the year shown on the public site.`; await loadYear(); await viewSettings(); } catch (err) { fail(err); }
+    });
+    document.getElementById('new-year').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const year = Number(new FormData(e.target).get('year'));
+      const { error } = await db.rpc('start_tournament', { p_year: year, p_from_year: s.year });
+      if (error) return fail(error);
+      sessionStorage.setItem('lyfc-admin-year', String(year)); fxSession = '';
+      flash = `${year} is set up. Check the dates on the Age groups tab, then the fee dates.`; await loadYear(); await viewSettings();
+    });
     document.getElementById('set').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target), patch = { signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
+      const fd = new FormData(e.target), patch = { name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
       ['group_match_mins', 'knockout_match_mins', 'gap_mins', 'gap_before_semis_mins', 'gap_before_finals_mins', 'points_win', 'points_score_draw', 'points_draw'].forEach((k) => { patch[k] = Number(fd.get(k)); });
-      try { await q(db.from('tournament_settings').update(patch).eq('id', true)); flash = 'Settings saved.'; await viewSettings(); } catch (err) { fail(err); }
+      try { await q(db.from('tournaments').update(patch).eq('id', TID)); flash = 'Settings saved.'; await viewSettings(); } catch (err) { fail(err); }
     });
   }
 
@@ -641,8 +682,9 @@
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
     nav.querySelectorAll('a').forEach((a) => { if (a.dataset.route === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     main.innerHTML = '<p class="loading">Loading…</p>';
-    try { await (routes[key] || viewEntries)(); } catch (e) { console.error(e); main.innerHTML = '<p class="error">Sorry, that page could not be loaded. Please refresh.</p>'; }
+    try { await loadYear(); await (routes[key] || viewEntries)(); } catch (e) { console.error(e); main.innerHTML = '<p class="error">Sorry, that page could not be loaded. Please refresh.</p>'; }
   }
   window.addEventListener('hashchange', route);
+  document.getElementById('admin-year').addEventListener('change', (e) => { sessionStorage.setItem('lyfc-admin-year', e.target.value); fxSession = ''; route(); });
   start();
 })();

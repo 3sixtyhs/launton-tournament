@@ -6,7 +6,7 @@
 <title>Launton Youth FC Tournament 2027</title>
 <meta name="description" content="Launton Youth FC six-a-side tournament, June 2027: entries, fixtures, scores and league tables.">
 <link rel="icon" type="image/png" href="favicon.png">
-<link rel="stylesheet" href="styles.css?v=14">
+<link rel="stylesheet" href="styles.css?v=16">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -14,10 +14,12 @@
   <div class="wrap header-inner">
     <a class="brand" href="#/">
       <img class="brand-mark" src="crest.png" alt="Launton Football Club crest" width="56" height="56">
-      <span class="brand-text"><strong>Launton Youth FC</strong><span>Tournament 2027</span></span>
+      <span class="brand-text"><strong>Launton Youth FC</strong><span id="brand-year">Tournament</span></span>
     </a>
+    <select id="year-pick" aria-label="Tournament year" hidden></select>
     <nav aria-label="Main">
       <a href="#/" data-route="home">Information</a>
+      <a href="#/my-team" data-route="my-team">My team</a>
       <a href="#/age-groups" data-route="age-groups">Age groups</a>
       <a href="#/fixtures" data-route="fixtures">Fixtures</a>
       <a href="#/tables" data-route="tables">Tables</a>
@@ -40,7 +42,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
 <script src="standings.js?v=2"></script>
-<script src="content.js?v=14"></script>
-<script src="app.js?v=15"></script>
+<script src="content.js?v=15"></script>
+<script src="app.js?v=17"></script>
 </body>
 </html>

@@ -13,18 +13,25 @@
 
   let cache = {};
   async function load(key, fn) {
-    if (!cache[key]) cache[key] = fn().then((r) => { if (r.error) throw r.error; return r.data; });
+    if (!cache[key]) cache[key] = Promise.resolve(fn()).then((r) => { if (r.error) throw r.error; return r.data; });
     return cache[key];
   }
-  const getSettings = () => load('settings', () => db.from('tournament_settings').select('*').single());
-  const getAgeGroups = () => load('age_groups', () => db.from('age_groups').select('*').order('sort_order'));
-  const getGroups = () => load('groups', () => db.from('groups').select('*').order('sort_order'));
-  const getTeams = () => load('teams', () => db.from('teams').select('id,name,club_id,age_group_id,group_id,status,manual_rank,final_position'));
-  const getFees = () => load('fees', () => db.from('fee_tiers').select('*').order('valid_until'));
-  const getStandings = () => load('standings', () => db.from('standings').select('*'));
-  const getMatches = () => load('matches', () => db.from('matches')
+  // Which year's tournament is being shown: the one picked in the header, otherwise the current one
+  let tournamentsP = null;
+  const getTournaments = () => (tournamentsP ||= db.from('tournaments').select('*').order('year').then((r) => { if (r.error) throw r.error; return r.data; }));
+  const getSettings = () => load('settings', async () => {
+    const all = await getTournaments(), want = Number(sessionStorage.getItem('lyfc-year'));
+    const t = all.find((x) => x.year === want) || all.find((x) => x.is_current) || all[all.length - 1];
+    return { data: t, error: t ? null : { message: 'No tournament set up' } };
+  });
+  const agIds = async () => (await getAgeGroups()).map((a) => a.id);
+  const getAgeGroups = () => load('age_groups', async () => db.from('age_groups').select('*').eq('tournament_id', (await getSettings()).id).order('sort_order'));
+  const getGroups = () => load('groups', async () => db.from('groups').select('*').in('age_group_id', await agIds()).order('sort_order'));
+  const getTeams = () => load('teams', async () => db.from('teams').select('id,name,club_id,age_group_id,group_id,status,manual_rank,final_position').in('age_group_id', await agIds()));
+  const getFees = () => load('fees', async () => db.from('fee_tiers').select('*').eq('tournament_id', (await getSettings()).id).order('valid_until'));
+  const getMatches = () => load('matches', async () => db.from('matches')
     .select('*, home:teams!matches_home_team_id_fkey(name), away:teams!matches_away_team_id_fkey(name), pitch:pitches(name), grp:groups(name)')
-    .order('kickoff', { nullsFirst: false }).order('id'));
+    .in('age_group_id', await agIds()).order('kickoff', { nullsFirst: false }).order('id'));
   const getClubs = () => load('clubs', () => db.from('clubs').select('id,name,logo_url,badge_colour'));
   // Club badge: the club's own logo if it has one, otherwise initials on the club colour
   const initials = (name) => { const w = String(name || '').replace(/&/g, ' ').replace(/\b(FC|AFC|Youth)\b/gi, ' ').trim().split(/\s+/).filter(Boolean);
@@ -41,7 +48,7 @@
       const col = /^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776';
       return `<span class="crest" style="background:${col};color:${isLight(col) ? '#14202e' : '#fff'}" aria-hidden="true">${esc(initials(c.name))}</span>`; };
   }
-  const getSponsors = () => load('sponsors', () => db.from('sponsors').select('*').order('sort_order').order('id'));
+  const getSponsors = () => load('sponsors', async () => db.from('sponsors').select('*').eq('tournament_id', (await getSettings()).id).order('sort_order').order('id'));
   const getPitches = () => load('pitches', () => db.from('pitches').select('*').order('sort_order'));
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
   const logoUrl = (u) => (/^sponsors\/[\w.-]+$/.test(u || '') ? u : safeUrl(u));
@@ -221,11 +228,12 @@
     const [s, ags, teams, fees] = await Promise.all([getSettings(), getAgeGroups(), getTeams(), getFees()]);
     const today = new Date().toISOString().slice(0, 10);
     const fee = fees.find((f) => f.valid_until >= today);
-    if (!s.signup_open || !fee) {
+    const all = await getTournaments(), isCurrent = s.is_current || all.length === 1;
+    if (!s.signup_open || !fee || !isCurrent) {
       main.innerHTML = `
         <h1>Enter a team</h1>
         <div class="card">
-          ${!fee ? '<p>Entries for this year have closed.</p>'
+          ${!fee || !isCurrent ? `<p>Entries for the ${s.year} tournament have closed.</p>`
             : `<p>Online entry on this site is not open yet.</p>${s.external_signup_url ? `<p>For now, please <a href="${esc(s.external_signup_url)}">enter through our Tournify page</a>.</p>` : ''}`}
           <p>Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
         </div>`;
@@ -359,12 +367,71 @@
     } catch (e) { el.innerHTML = ''; }
   }
 
+  // ---------- My team ----------
+  const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
+  async function viewMyTeam() {
+    delete cache.matches; delete cache.teams;
+    const [s, ags, groups, allTeams, matches, clubs] = await Promise.all([getSettings(), getAgeGroups(), getGroups(), getTeams(), getMatches(), getClubs()]);
+    const teams = allTeams.filter((t) => t.status === 'confirmed'), crest = crestMaker(teams, clubs);
+    const key = 'lyfc-my-team-' + s.year, agName = (id) => ags.find((a) => a.id === id)?.name || '';
+    const mine = teams.find((t) => String(t.id) === store.get(key));
+    if (!mine) {
+      main.innerHTML = `
+        <h1>My team</h1>
+        <p class="lede">Type your team's name to see its fixtures, results and league table in one place. This device will remember your choice.</p>
+        <div class="card form"><div class="field"><label>Team name<input id="team-find" autocomplete="off" placeholder="Start typing your team name"></label></div>
+          <ul class="team-results" id="team-results" aria-live="polite"></ul></div>`;
+      const box = document.getElementById('team-find'), out = document.getElementById('team-results');
+      const show = () => {
+        const f = box.value.trim().toLowerCase();
+        if (f.length < 2) { out.innerHTML = teams.length ? '<li class="small">Type at least two letters.</li>' : '<li class="small">No teams have been confirmed yet.</li>'; return; }
+        const hits = teams.filter((t) => t.name.toLowerCase().includes(f)).sort((a, b) => a.name.localeCompare(b.name) || agName(a.age_group_id).localeCompare(agName(b.age_group_id))).slice(0, 30);
+        out.innerHTML = hits.length ? hits.map((t) => `<li><button type="button" data-team="${t.id}">${crest(t.id)}<span><strong>${esc(t.name)}</strong> <span class="small">${esc(agName(t.age_group_id))}</span></span></button></li>`).join('')
+          : '<li class="small">No team found with that name. Check the spelling, or look under Fixtures.</li>';
+      };
+      box.addEventListener('input', show); show(); box.focus();
+      out.addEventListener('click', (e) => { const b = e.target.closest('button[data-team]'); if (!b) return; store.set(key, b.dataset.team); viewMyTeam(); });
+      return;
+    }
+    const ag = ags.find((a) => a.id === mine.age_group_id), grp = groups.find((g) => g.id === mine.group_id);
+    const games = matches.filter((m) => m.home_team_id === mine.id || m.away_team_id === mine.id);
+    const isDone = (m) => m.status === 'final' && m.home_score != null && m.away_score != null;
+    const next = games.find((m) => !isDone(m));
+    const oppo = (m) => (m.home_team_id === mine.id ? { id: m.away_team_id, name: m.away?.name || m.away_placeholder } : { id: m.home_team_id, name: m.home?.name || m.home_placeholder });
+    const result = (m) => { const f = m.home_team_id === mine.id ? m.home_score : m.away_score, a = m.home_team_id === mine.id ? m.away_score : m.home_score;
+      let r = f > a ? 'W' : f < a ? 'L' : 'D';
+      if (r === 'D' && m.home_pens != null && m.away_pens != null) { const pf = m.home_team_id === mine.id ? m.home_pens : m.away_pens, pa = m.home_team_id === mine.id ? m.away_pens : m.home_pens; r = pf > pa ? 'W' : 'L'; }
+      return { r, text: `${f} – ${a}${m.home_pens != null ? ` (${m.home_team_id === mine.id ? m.home_pens : m.away_pens}–${m.home_team_id === mine.id ? m.away_pens : m.home_pens} pens)` : ''}` }; };
+    const stage = (m) => (m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage]);
+    const gameRow = (m) => { const o = oppo(m), d = isDone(m), res = d ? result(m) : null;
+      return `<div class="my-game"><span class="time">${m.kickoff ? fmtTime(m.kickoff) : 'TBC'}</span>
+        <span class="vs">${o.id ? crest(o.id) : ''}<span><strong>${esc(o.name || 'To be decided')}</strong><br><span class="small">${esc(m.match_code || '')} · ${esc(stage(m))}${m.pitch ? ' · ' + esc(m.pitch.name) : ''}</span></span></span>
+        <span class="res">${d ? `<span class="badge res-${res.r}">${res.r}</span> <strong>${esc(res.text)}</strong>` : '<span class="small">To play</span>'}</span></div>`; };
+    const tables = window.LYFC_STANDINGS.computeTables(teams.filter((t) => t.group_id), matches, s), rows = grp ? (tables[grp.id] || []) : [];
+    const pos = rows.find((r) => r.team_id === mine.id);
+    main.innerHTML = `
+      <div class="my-head">${crest(mine.id)}<div><h1>${esc(mine.name)}</h1><p class="lede" style="margin:0">${esc(ag?.name || '')}${grp ? ' · ' + esc(grp.name) : ''}${ag?.match_date ? ' · ' + esc(fmtDate(ag.match_date)) + (ag.session === 'AM' ? ', morning' : ', afternoon') : ''}</p></div>
+        <button type="button" class="btn secondary" id="change-team">Change team</button></div>
+      ${next ? `<h2>Next game</h2><div class="card next-game"><div class="big">${next.kickoff ? fmtTime(next.kickoff) : 'Time to be confirmed'}${next.pitch ? ' · ' + esc(next.pitch.name) : ''}</div>
+        <div>${esc(mine.name)} v <strong>${esc(oppo(next).name || 'To be decided')}</strong> <span class="small">${esc(next.match_code || '')} · ${esc(stage(next))}</span></div></div>`
+        : (games.length ? '<h2>Next game</h2><div class="card"><p>No more games scheduled for this team.</p></div>' : '')}
+      <h2>Fixtures and results</h2>
+      ${games.length ? `<div class="card">${games.map(gameRow).join('')}</div>` : '<p class="empty">Fixtures will appear here once they have been published.</p>'}
+      ${!ag?.tables_confirmed_at && games.length ? '<p class="small">Knockout games are added here once the control hub confirms the league tables.</p>' : ''}
+      ${rows.length ? `<h2>${esc(grp.name)} table</h2>
+        <div class="card table-scroll"><table><thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}${r.team_id === mine.id ? ' me' : ''}"><td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}</td>
+          <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td><td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td><td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div>
+        <p class="small" style="margin-top:8px">${pos ? `${esc(mine.name)} ${ag?.tables_confirmed_at ? 'finished' : 'are currently'} ${['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][pos.position - 1] || pos.position + 'th'}. ` : ''}The top two go into the Cup, third and fourth into the Plate. ${ag?.tables_confirmed_at ? 'This table is final.' : 'This table is provisional until confirmed by the control hub.'}</p>` : ''}`;
+    document.getElementById('change-team').addEventListener('click', () => { store.set(key, null); viewMyTeam(); });
+  }
+
   // ---------- Rules and refunds ----------
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
-  async function viewRefunds() { main.innerHTML = window.LYFC_CONTENT.refunds; }
+  async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], sponsors: ['sponsors', viewSponsors], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
@@ -380,7 +447,21 @@
   }
   window.addEventListener('hashchange', route);
   renderSponsorStrip();
+  // Header: show the year, and a year picker once there is more than one tournament
+  (async () => {
+    try {
+      const [all, s] = await Promise.all([getTournaments(), getSettings()]);
+      const label = document.getElementById('brand-year'); if (label) label.textContent = 'Tournament ' + s.year;
+      document.title = s.name;
+      const pick = document.getElementById('year-pick');
+      if (pick && all.length > 1) {
+        pick.innerHTML = all.slice().reverse().map((t) => `<option value="${t.year}" ${t.id === s.id ? 'selected' : ''}>${t.year}${t.is_current ? '' : ' (past)'}</option>`).join('');
+        pick.hidden = false;
+        pick.addEventListener('change', () => { sessionStorage.setItem('lyfc-year', pick.value); sessionStorage.removeItem('lyfc-ag'); location.reload(); });
+      }
+    } catch (e) { /* header stays as it is */ }
+  })();
   // Refresh scores and tables every minute while the page is open
-  setInterval(() => { delete cache.matches; delete cache.standings; delete cache.teams; const k = location.hash.replace(/^#\/?/, ''); if (k === 'fixtures' || k === 'tables') route(); }, 60000);
+  setInterval(() => { delete cache.matches; delete cache.standings; delete cache.teams; const k = location.hash.replace(/^#\/?/, ''); if (k === 'fixtures' || k === 'tables' || (k === 'my-team' && document.getElementById('change-team'))) route(); }, 60000);
   route();
 })();
