@@ -145,7 +145,7 @@ window.LYFC_CONTENT = {
       </tbody></table></div>
     <h2>How to request a refund</h2>
     <div class="card">
-      <p>Email <a href="mailto:info@launtonfc.co.uk">info@launtonfc.co.uk</a> with your payment details and the reason for your request. Refunds are processed within 14 business days of the request.</p>
+      <p>Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a> with your payment details and the reason for your request. Refunds are processed within 14 business days of the request.</p>
       <p>The £1 deduction covers the transaction fees charged to the club.</p>
     </div>
     <h2>Weather and cancellation</h2>
