@@ -117,6 +117,7 @@ window.LYFC_CONTENT = {
         <li><strong>Goalless draw</strong> (0-0): ${s.points_draw} point each</li>
         <li><strong>Defeat:</strong> 0 points</li>
       </ul>
+      <p><strong>Teams that do not turn up:</strong> every team must register at the control hub on arrival. If a team is not on site, each of its unplayed league games is awarded to the other team as a 1-0 win with ${s.points_win} points. Games already played stand. If neither team is on site the game is not played and no points are given. Where teams are ranked across leagues, awarded games are left out so that no league gains an advantage.</p>
       <p>If teams finish level on points, positions are decided in this order:</p>
       <ol>
         <li>Head-to-head result between the tied teams (a mini-league of the games between them if three or more are tied)</li>
