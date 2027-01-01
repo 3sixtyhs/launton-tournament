@@ -343,7 +343,7 @@
             <span>–</span><input class="sc" name="ap" type="number" min="0" max="99" inputmode="numeric" value="${num(m.away_pens)}" aria-label="Penalties for ${esc(teamName(m.away_team_id))}"></div>` : ''}`
           : '<span class="small">Waiting for teams</span>'}</td>
         <td>${esc(teamName(m.away_team_id) || m.away_placeholder || 'To be decided')}</td>
-        <td><span class="badge ${m.status === 'final' ? 'confirmed' : 'waiting_list'} st">${m.status === 'final' ? 'Entered' : 'Not entered'}</span></td>
+        <td><span class="badge ${m.walkover ? 'low' : m.status === 'final' ? 'confirmed' : 'waiting_list'} st">${m.walkover ? (m.home_score == null ? 'Not played' : 'Walkover') : m.status === 'final' ? 'Entered' : 'Not entered'}</span></td>
         <td>${ready ? `<div class="actions"><button class="primary" data-act="save">Save</button>${m.status === 'final' ? '<button data-act="clear" class="danger">Clear</button>' : ''}</div>` : ''}</td></tr>`;
     };
 
@@ -429,7 +429,7 @@
         let patch;
         if (btn.dataset.act === 'clear') {
           if (!armed(btn)) return;
-          patch = { home_score: null, away_score: null, home_pens: null, away_pens: null, status: 'scheduled' };
+          patch = { home_score: null, away_score: null, home_pens: null, away_pens: null, status: 'scheduled', walkover: false };
         } else {
           const v = (n) => { const el = tr.querySelector(`[name=${n}]`); return el && el.value !== '' ? Number(el.value) : null; };
           const hs = v('hs'), as = v('as');
@@ -439,7 +439,7 @@
             hp = v('hp'); ap = v('ap');
             if (hp == null || ap == null || hp === ap) return alertBox(`${m.match_code || 'This game'} ended level, so enter the penalty shoot-out score. It cannot be a draw.`);
           }
-          patch = { home_score: hs, away_score: as, home_pens: hp, away_pens: ap, status: 'final' };
+          patch = { home_score: hs, away_score: as, home_pens: hp, away_pens: ap, status: 'final', walkover: false };
         }
         const next = { ...m, ...patch };
         const nx = nextGame(m);
@@ -491,6 +491,88 @@
           await q(db.from('age_groups').update({ tables_confirmed_at: null }).eq('id', a.id)); a.tables_confirmed_at = null;
           refreshLeagues();
         }
+      } catch (err) { fail(err); }
+    });
+  }
+
+  // ---------- Check-in on the day ----------
+  const BYE = { win: 1, lose: 0 }; // a walkover is recorded as a 1-0 win, which earns the normal points for a win
+  async function viewCheckin() {
+    const [ags, teams, priv, matches] = await Promise.all([
+      q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('teams').select('id,name,age_group_id,group_id,status,attendance,checked_in_at,club:clubs(name),grp:groups(name)').in('age_group_id', AGIDS).eq('status', 'confirmed').order('name')),
+      q(db.from('team_private').select('team_id,manager_name,mobile')),
+      q(db.from('matches').select('*').in('age_group_id', AGIDS).eq('stage', 'group'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    const [date, sess] = fxSession.split('|');
+    const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
+    const contact = Object.fromEntries(priv.map((x) => [x.team_id, x]));
+    const sTeams = () => teams.filter((t) => sAgs.some((a) => a.id === t.age_group_id));
+    const count = (st) => sTeams().filter((t) => t.attendance === st).length;
+    const stats = () => `<span class="stat"><b>${count('arrived')}</b> of ${sTeams().length} arrived</span><span class="stat"><b>${count('expected')}</b> still to arrive</span><span class="stat ${count('absent') ? 'bad' : ''}"><b>${count('absent')}</b> not on site</span>`;
+    const clubOf = (t) => (t.club?.name && t.club.name.trim().toLowerCase() !== t.name.trim().toLowerCase() ? t.club.name : '');
+    const rowHtml = (t) => { const c = contact[t.id] || {}, who = [c.manager_name, c.mobile].filter(Boolean).join(' · ');
+      return `<li data-team="${t.id}" data-name="${esc(t.name.toLowerCase())}" class="ci-row ci-${t.attendance}">
+        <span class="ci-name"><strong>${esc(t.name)}</strong><span class="small">${esc([clubOf(t), t.grp?.name, who].filter(Boolean).join(' · '))}</span></span>
+        <span class="ci-state">${t.attendance === 'arrived' ? `<span class="badge confirmed">Arrived${t.checked_in_at ? ' ' + timeOf(t.checked_in_at) : ''}</span>` : t.attendance === 'absent' ? '<span class="badge low">Not on site · byes given</span>' : ''}</span>
+        <span class="actions">${t.attendance === 'expected' ? '<button class="primary" data-ci="arrived">Arrived</button><button class="danger" data-ci="absent">Not on site</button>' : '<button data-ci="expected">Undo</button>'}</span></li>`; };
+    const agCard = (a) => { const ts = teams.filter((t) => t.age_group_id === a.id), here = ts.filter((t) => t.attendance === 'arrived').length;
+      return `<div class="card ci-card" data-ag="${a.id}"><div class="ag-head"><h3>${esc(a.name)}</h3><span class="small" data-agcount>${here} of ${ts.length} arrived</span></div>
+        ${ts.length ? `<ul class="ci-list">${ts.map(rowHtml).join('')}</ul>` : '<p class="small">No confirmed teams.</p>'}</div>`; };
+    main.innerHTML = `
+      <h1>Check-in</h1>${notice()}
+      <p class="lede">Tick each team off as it registers at the control hub. If a team has not turned up, mark it <strong>Not on site</strong>: its unplayed group games become walkovers, a ${BYE.win}-${BYE.lose} win and ${esc(String((await q(db.from('tournaments').select('points_win').eq('id', TID).single())).points_win))} points for the other team, and the public fixtures and tables update straight away. Undo puts everything back.</p>
+      <div class="toolbar">
+        <div class="field"><label>Session<select id="ci-session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}" ${k === fxSession ? 'selected' : ''}>${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</select></label></div>
+        <div class="field"><label>Find a team<input id="ci-find" placeholder="Start typing a team name" autocomplete="off"></label></div>
+        <label class="check" style="margin:0 0 8px"><input type="checkbox" id="ci-todo"> Only teams still to arrive</label>
+      </div>
+      <div class="ci-stats" id="ci-stats">${stats()}</div>
+      <div class="ci-grid" id="ci-grid">${sAgs.map(agCard).join('') || '<p class="empty">No age groups in this session.</p>'}</div>`;
+
+    const grid = document.getElementById('ci-grid');
+    const applyFilter = () => { const f = document.getElementById('ci-find').value.trim().toLowerCase(), todo = document.getElementById('ci-todo').checked;
+      grid.querySelectorAll('.ci-row').forEach((li) => { li.hidden = (f && !li.dataset.name.includes(f)) || (todo && !li.classList.contains('ci-expected')); });
+      grid.querySelectorAll('.ci-card').forEach((c) => { c.hidden = !!c.querySelector('.ci-row') && !c.querySelector('.ci-row:not([hidden])'); }); };
+    document.getElementById('ci-session').addEventListener('change', (e) => { fxSession = e.target.value; viewCheckin().catch(fail); });
+    document.getElementById('ci-find').addEventListener('input', applyFilter);
+    document.getElementById('ci-todo').addEventListener('change', applyFilter);
+
+    // Bring this team's unplayed group games into line with who is on site. Games with a real score are never touched.
+    async function syncByes(team) {
+      const att = (id) => teams.find((t) => t.id === id)?.attendance;
+      let changed = 0;
+      for (const m of matches.filter((x) => (x.home_team_id === team.id || x.away_team_id === team.id) && x.home_team_id && x.away_team_id && (x.walkover || x.status !== 'final'))) {
+        const hOut = att(m.home_team_id) === 'absent', aOut = att(m.away_team_id) === 'absent';
+        let patch = null;
+        if (hOut && aOut) patch = { home_score: null, away_score: null, status: 'final', walkover: true };
+        else if (hOut || aOut) patch = { home_score: hOut ? BYE.lose : BYE.win, away_score: hOut ? BYE.win : BYE.lose, status: 'final', walkover: true };
+        else if (m.walkover) patch = { home_score: null, away_score: null, status: 'scheduled', walkover: false };
+        if (!patch || (patch.walkover === m.walkover && patch.home_score === m.home_score && patch.away_score === m.away_score && patch.status === m.status)) continue;
+        await q(db.from('matches').update({ ...patch, home_pens: null, away_pens: null, updated_at: new Date().toISOString() }).eq('id', m.id));
+        Object.assign(m, patch); changed++;
+      }
+      return changed;
+    }
+    grid.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-ci]'); if (!btn) return;
+      const li = btn.closest('.ci-row'), t = teams.find((x) => x.id === Number(li.dataset.team)), to = btn.dataset.ci, a = ags.find((x) => x.id === t.age_group_id);
+      const byeChange = to === 'absent' || t.attendance === 'absent';
+      if (byeChange && a.tables_confirmed_at) return alertBox(`The ${a.name} tables are confirmed. Reopen them on the Scores page before changing who is on site.`);
+      if (to === 'absent' && !armed(btn)) return;
+      try {
+        btn.disabled = true;
+        const patch = { attendance: to, checked_in_at: to === 'arrived' ? new Date().toISOString() : null };
+        await q(db.from('teams').update(patch).eq('id', t.id));
+        Object.assign(t, patch);
+        const n = byeChange ? await syncByes(t) : 0;
+        { const ae = document.getElementById('admin-error'); if (ae) ae.hidden = true; }
+        li.outerHTML = rowHtml(t);
+        const card = grid.querySelector(`.ci-card[data-ag="${a.id}"]`), ts = teams.filter((x) => x.age_group_id === a.id);
+        card.querySelector('[data-agcount]').textContent = `${ts.filter((x) => x.attendance === 'arrived').length} of ${ts.length} arrived`;
+        document.getElementById('ci-stats').innerHTML = stats() + (byeChange ? `<span class="stat note">${esc(t.name)}: ${n} ${n === 1 ? 'game' : 'games'} ${to === 'absent' ? 'changed to walkovers' : 'put back'}</span>` : '');
+        applyFilter();
       } catch (err) { fail(err); }
     });
   }
@@ -735,7 +817,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

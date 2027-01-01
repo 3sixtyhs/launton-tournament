@@ -27,7 +27,7 @@
   const agIds = async () => (await getAgeGroups()).map((a) => a.id);
   const getAgeGroups = () => load('age_groups', async () => db.from('age_groups').select('*').eq('tournament_id', (await getSettings()).id).order('sort_order'));
   const getGroups = () => load('groups', async () => db.from('groups').select('*').in('age_group_id', await agIds()).order('sort_order'));
-  const getTeams = () => load('teams', async () => db.from('teams').select('id,name,club_id,age_group_id,group_id,status,manual_rank,final_position').in('age_group_id', await agIds()));
+  const getTeams = () => load('teams', async () => db.from('teams').select('id,name,club_id,age_group_id,group_id,status,manual_rank,final_position,attendance').in('age_group_id', await agIds()));
   const getFees = () => load('fees', async () => db.from('fee_tiers').select('*').eq('tournament_id', (await getSettings()).id).order('valid_until'));
   const getMatches = () => load('matches', async () => db.from('matches')
     .select('*, home:teams!matches_home_team_id_fkey(name), away:teams!matches_away_team_id_fkey(name), pitch:pitches(name), grp:groups(name)')
@@ -185,15 +185,16 @@
     const pitchSponsor = {}; sponsors.forEach((sp) => { if (sp.kind === 'pitch' && sp.name) pitchSponsor[sp.pitch_id] = sp.name; });
     const id = pickedAge(ags);
     const list = matches.filter((m) => m.age_group_id === id);
+    const woText = (m) => (m.home_score == null ? 'Not played, neither team on site' : `Walkover, ${(m.home_score < m.away_score ? m.home?.name : m.away?.name) || 'other team'} not on site`);
     const row = (m) => {
       const done = m.status === 'final' && m.home_score != null && m.away_score != null;
       const pens = done && m.home_pens != null && m.away_pens != null ? ` (${m.home_pens}–${m.away_pens} pens)` : '';
       return `<div class="match">
         <span class="time">${m.kickoff ? fmtTime(m.kickoff) : 'TBC'}</span>
         <span class="home">${esc(m.home?.name || m.home_placeholder || 'To be decided')}${m.home_team_id ? crest(m.home_team_id) : ''}</span>
-        <span class="score">${done ? `${m.home_score} – ${m.away_score}` : 'v'}</span>
+        <span class="score">${done ? `${m.home_score} – ${m.away_score}` : m.walkover ? '–' : 'v'}</span>
         <span class="away">${m.away_team_id ? crest(m.away_team_id) : ''}${esc(m.away?.name || m.away_placeholder || 'To be decided')}</span>
-        <span class="meta">${m.match_code ? '<strong>' + esc(m.match_code) + '</strong> · ' : ''}${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}</span>
+        <span class="meta">${m.match_code ? '<strong>' + esc(m.match_code) + '</strong> · ' : ''}${esc(m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage])}${m.pitch ? ' · ' + esc(m.pitch.name) + (pitchSponsor[m.pitch_id] ? ' (' + esc(pitchSponsor[m.pitch_id]) + ')' : '') : ''}${esc(pens)}${m.walkover ? ` · <strong class="wo">${esc(woText(m))}</strong>` : ''}</span>
       </div>`;
     };
     main.innerHTML = `
@@ -223,7 +224,7 @@
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
         <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}">
-          <td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}</td>
+          <td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}${r.absent ? ' <span class="badge off-site">Not on site</span>' : ''}</td>
           <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td>
           <td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td>
           <td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -420,7 +421,7 @@
     const ag = ags.find((a) => a.id === mine.age_group_id), grp = groups.find((g) => g.id === mine.group_id);
     const games = matches.filter((m) => m.home_team_id === mine.id || m.away_team_id === mine.id);
     const isDone = (m) => m.status === 'final' && m.home_score != null && m.away_score != null;
-    const next = games.find((m) => !isDone(m));
+    const next = games.find((m) => !isDone(m) && !m.walkover);
     const oppo = (m) => (m.home_team_id === mine.id ? { id: m.away_team_id, name: m.away?.name || m.away_placeholder } : { id: m.home_team_id, name: m.home?.name || m.home_placeholder });
     const result = (m) => { const f = m.home_team_id === mine.id ? m.home_score : m.away_score, a = m.home_team_id === mine.id ? m.away_score : m.home_score;
       let r = f > a ? 'W' : f < a ? 'L' : 'D';
@@ -429,7 +430,7 @@
     const stage = (m) => (m.stage === 'group' ? (m.grp?.name || 'Group') : STAGE[m.stage]);
     const gameRow = (m) => { const o = oppo(m), d = isDone(m), res = d ? result(m) : null;
       return `<div class="my-game"><span class="time">${m.kickoff ? fmtTime(m.kickoff) : 'TBC'}</span>
-        <span class="vs">${o.id ? crest(o.id) : ''}<span><strong>${esc(o.name || 'To be decided')}</strong><br><span class="small">${esc(m.match_code || '')} · ${esc(stage(m))}${m.pitch ? ' · ' + esc(m.pitch.name) : ''}</span></span></span>
+        <span class="vs">${o.id ? crest(o.id) : ''}<span><strong>${esc(o.name || 'To be decided')}</strong><br><span class="small">${esc(m.match_code || '')} · ${esc(stage(m))}${m.pitch ? ' · ' + esc(m.pitch.name) : ''}${m.walkover ? ' · walkover' : ''}</span></span></span>
         <span class="res">${d ? `<span class="badge res-${res.r}">${res.r}</span> <strong>${esc(res.text)}</strong>` : '<span class="small">To play</span>'}</span></div>`; };
     const tables = window.LYFC_STANDINGS.computeTables(teams.filter((t) => t.group_id), matches, s), rows = grp ? (tables[grp.id] || []) : [];
     const pos = rows.find((r) => r.team_id === mine.id);
@@ -445,7 +446,7 @@
       ${!ag?.tables_confirmed_at && games.length ? '<p class="small">Knockout games are added here once the control hub confirms the league tables.</p>' : ''}
       ${rows.length ? `<h2>${esc(grp.name)} table</h2>
         <div class="card table-scroll"><table><thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
-        <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}${r.team_id === mine.id ? ' me' : ''}"><td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}</td>
+        <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}${r.team_id === mine.id ? ' me' : ''}"><td class="pos">${i + 1}</td><td class="team-cell">${crest(r.team_id)}${esc(r.team_name)}${r.absent ? ' <span class="badge off-site">Not on site</span>' : ''}</td>
           <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td><td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td><td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div>
         <p class="small" style="margin-top:8px">${pos ? `${esc(mine.name)} ${ag?.tables_confirmed_at ? 'finished' : 'are currently'} ${['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'][pos.position - 1] || pos.position + 'th'}. ` : ''}The top two go into the Cup, third and fourth into the Plate. ${ag?.tables_confirmed_at ? 'This table is final.' : 'This table is provisional until confirmed by the control hub.'}</p>` : ''}`;
     document.getElementById('change-team').addEventListener('click', () => { store.set(key, null); viewMyTeam(); });

@@ -108,3 +108,19 @@ tr.b2b td { background: #fff8e6; }
 .badge.b2b-flag { background: #f2c94c; color: #3d2e00; white-space: nowrap; }
 .b2b-who { color: #8a6500; font-weight: 600; }
 .ok-note { color: var(--good); font-weight: 600; }
+
+.ci-stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 4px 0 16px; }
+.ci-stats .stat { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 0.95rem; }
+.ci-stats .stat.bad { border-color: #fecdca; background: #fef3f2; }
+.ci-stats .stat.note { border-color: #f2c94c; background: #fff8e6; }
+.ci-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 16px; align-items: start; }
+ul.ci-list { list-style: none; margin: 10px 0 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.ci-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); margin: 0; }
+.ci-row:last-child { border-bottom: 0; }
+.ci-row.ci-arrived { background: #f3faf5; }
+.ci-row.ci-absent { background: #fef3f2; }
+.ci-name { display: flex; flex-direction: column; min-width: 0; }
+.ci-name .small { overflow-wrap: anywhere; }
+.ci-row .actions { flex-wrap: nowrap; }
+.ci-row button { min-height: 40px; }
+@media (max-width: 600px) { .ci-row { grid-template-columns: 1fr; } }

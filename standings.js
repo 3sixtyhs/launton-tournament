@@ -14,11 +14,14 @@
     Object.entries(byGroup).forEach(([gid, ts]) => {
       const rows = {};
       ts.forEach((t) => { rows[t.id] = { team_id: t.id, team_name: t.name, group_id: t.group_id, manual_rank: t.manual_rank ?? null, final_position: t.final_position ?? null,
-        played: 0, won: 0, drawn: 0, lost: 0, goals_for: 0, goals_against: 0, goal_difference: 0, points: 0, mini: 0, levelWith: [] }; });
+        absent: t.attendance === 'absent', played: 0, won: 0, drawn: 0, lost: 0, goals_for: 0, goals_against: 0, goal_difference: 0, points: 0, mini: 0, levelWith: [],
+        x_played: 0, x_points: 0, x_goal_difference: 0, x_goals_for: 0, x_goals_against: 0 }; });
       const gm = matches.filter((m) => done(m) && rows[m.home_team_id] && rows[m.away_team_id]);
       gm.forEach((m) => [[m.home_team_id, m.home_score, m.away_score], [m.away_team_id, m.away_score, m.home_score]].forEach(([id, gf, ga]) => {
         const r = rows[id]; r.played++; r.goals_for += gf; r.goals_against += ga; r.goal_difference += gf - ga; r.points += pts(gf, ga);
         if (gf > ga) r.won++; else if (gf < ga) r.lost++; else r.drawn++;
+        // figures from games actually played (no walkovers), used to compare teams from different groups
+        if (!m.walkover) { r.x_played++; r.x_points += pts(gf, ga); r.x_goal_difference += gf - ga; r.x_goals_for += gf; r.x_goals_against += ga; }
       }));
       const list = Object.values(rows);
       // head to head: points from the games between teams level on points
@@ -41,9 +44,10 @@
     return out;
   }
 
-  // Rank teams from different groups (best runner-up, best third place). Uses per-game figures so uneven groups compare fairly.
+  // Rank teams from different groups (best runner-up, best third place). Uses per-game figures so uneven groups compare fairly,
+  // and leaves walkovers out so a group with a missing team gains nothing over the others.
   function rankAcross(rows) {
-    const per = (r, k) => (r.played ? r[k] / r.played : 0);
+    const per = (r, k) => { const p = r.x_played ?? r.played; return p ? (r['x_' + k] ?? r[k]) / p : 0; };
     const cmp = (a, b) => per(b, 'points') - per(a, 'points') || per(b, 'goal_difference') - per(a, 'goal_difference') || per(b, 'goals_for') - per(a, 'goals_for') || per(a, 'goals_against') - per(b, 'goals_against');
     const rank = (r) => (r.manual_rank == null ? Infinity : r.manual_rank);
     const list = rows.slice().sort((a, b) => cmp(a, b) || rank(a) - rank(b) || a.team_name.localeCompare(b.team_name));
