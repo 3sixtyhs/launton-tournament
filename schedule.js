@@ -102,29 +102,30 @@
         .forEach((m, i) => { m.match_code = `${codeOf(ag)}-${String(i + 1).padStart(2, '0')}`; });
     });
 
-    const semis = [], finals = [];
+    const quarters = [], semis = [], finals = [];
     input.ageGroups.forEach((ag) => {
       const gs = ag.groups.filter((g) => g.teamIds.length >= 2);
       if (gs.length < 2) return;
       const n = (g) => g.name;
-      let cup, plate;
+      const add = (list, stage, code, m) => list.push({ ag, stage, code, m });
       if (gs.length === 2) {
-        cup = [[`Winner ${n(gs[0])}`, `Runner-up ${n(gs[1])}`], [`Winner ${n(gs[1])}`, `Runner-up ${n(gs[0])}`]];
-        plate = [[`3rd ${n(gs[0])}`, `4th ${n(gs[1])}`], [`3rd ${n(gs[1])}`, `4th ${n(gs[0])}`]];
+        add(semis, 'cup_sf', 'CS1', [`Winner ${n(gs[0])}`, `Runner-up ${n(gs[1])}`]); add(semis, 'cup_sf', 'CS2', [`Winner ${n(gs[1])}`, `Runner-up ${n(gs[0])}`]);
+        add(semis, 'plate_sf', 'PS1', [`3rd ${n(gs[0])}`, `4th ${n(gs[1])}`]); add(semis, 'plate_sf', 'PS2', [`3rd ${n(gs[1])}`, `4th ${n(gs[0])}`]);
       } else {
-        cup = [[`Winner ${n(gs[0])}`, 'Best runner-up'], [`Winner ${n(gs[1])}`, `Winner ${n(gs[2])}`]];
-        plate = [['2nd best runner-up', 'Best 3rd place'], ['3rd best runner-up', '2nd best 3rd place']];
+        // Three groups: six teams in each competition. The two best-ranked go straight to the semi-finals.
+        add(quarters, 'cup_qf', 'CQ1', ['3rd best group winner', '3rd best runner-up']); add(quarters, 'cup_qf', 'CQ2', ['Best runner-up', '2nd best runner-up']);
+        add(quarters, 'plate_qf', 'PQ1', ['3rd best 3rd place', '3rd best 4th place']); add(quarters, 'plate_qf', 'PQ2', ['Best 4th place', '2nd best 4th place']);
+        add(semis, 'cup_sf', 'CS1', ['Best group winner', 'Winner cup quarter-final 2']); add(semis, 'cup_sf', 'CS2', ['2nd best group winner', 'Winner cup quarter-final 1']);
+        add(semis, 'plate_sf', 'PS1', ['Best 3rd place', 'Winner plate quarter-final 2']); add(semis, 'plate_sf', 'PS2', ['2nd best 3rd place', 'Winner plate quarter-final 1']);
       }
-      cup.forEach((m, i) => semis.push({ ag, stage: 'cup_sf', code: `CS${i + 1}`, m }));
-      plate.forEach((m, i) => semis.push({ ag, stage: 'plate_sf', code: `PS${i + 1}`, m }));
-      finals.push({ ag, stage: 'cup_final', code: 'CF', m: ['Winner cup semi-final 1', 'Winner cup semi-final 2'] });
-      finals.push({ ag, stage: 'plate_final', code: 'PF', m: ['Winner plate semi-final 1', 'Winner plate semi-final 2'] });
+      add(finals, 'cup_final', 'CF', ['Winner cup semi-final 1', 'Winner cup semi-final 2']);
+      add(finals, 'plate_final', 'PF', ['Winner plate semi-final 1', 'Winner plate semi-final 2']);
     });
     const slot = s.knockout_match_mins + s.gap_mins;
     const row = (k, p, mins) => rows.push({ age_group_id: k.ag.id, stage: k.stage, group_id: null, match_code: `${codeOf(k.ag)}-${k.code}`,
       home_team_id: null, away_team_id: null, home_placeholder: k.m[0], away_placeholder: k.m[1],
       pitch_id: input.pitchIds[p], kickoff: at(mins), duration_mins: s.knockout_match_mins });
-    const semiStart = groupEnd + s.gap_before_semis_mins;
+    const firstKo = groupEnd + s.gap_before_semis_mins;
     // Knockout games stay on the pitches that age group used for its groups, unless age groups had to share pitches
     const used = Object.values(agPitches).flat(), shared = new Set(used).size !== used.length;
     const place = (list, startMins) => {
@@ -137,6 +138,8 @@
       }
       return list.length ? startMins + slots * slot - s.gap_mins : startMins;
     };
+    const quarterEnd = quarters.length ? place(quarters, firstKo) : null;
+    const semiStart = quarterEnd == null ? firstKo : quarterEnd + s.gap_before_semis_mins;
     const semiEnd = place(semis, semiStart);
     const finalEnd = place(finals, semiEnd + s.gap_before_finals_mins);
     return { rows, groupEnd, semiStart, finalEnd: finals.length ? finalEnd : groupEnd };

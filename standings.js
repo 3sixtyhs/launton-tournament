@@ -51,30 +51,41 @@
     return { list, level };
   }
 
-  // Who plays in each semi-final. groups: ordered [{id, name}] for one age group; tables from computeTables.
-  // Returns { semis: { CS1: [home, away], CS2, PS1, PS2 } (team rows or null), problems: [text] }
+  // Which teams go into which knockout games once the tables are confirmed.
+  // groups: ordered [{id, name}] for one age group; tables from computeTables.
+  // Returns { fill: { CODE: [homeRow|null, awayRow|null] }, order: [[code, label]], problems: [text] }. A null side is filled later by a winner.
   function qualifiers(groups, tables) {
     const gs = groups.filter((g) => (tables[g.id] || []).length >= 2);
     const at = (g, pos) => (tables[g.id] || [])[pos - 1] || null;
     const problems = [];
     const name = (id) => { for (const g of gs) { const r = (tables[g.id] || []).find((x) => x.team_id === id); if (r) return r.team_name; } return ''; };
-    const need = gs.length === 2 ? 4 : 3;
     gs.forEach((g) => (tables[g.id] || []).forEach((r) => {
-      if (r.position <= need && r.levelWith.length) problems.push(`${g.name}: ${r.team_name} is level with ${r.levelWith.map(name).join(' and ')}`);
+      if (r.position <= 4 && r.levelWith.length) problems.push(`${g.name}: ${r.team_name} is level with ${r.levelWith.map(name).join(' and ')}`);
     }));
-    let semis = null;
+    let fill = null, order = [];
     if (gs.length === 2) {
       const [a, b] = gs;
-      semis = { CS1: [at(a, 1), at(b, 2)], CS2: [at(b, 1), at(a, 2)], PS1: [at(a, 3), at(b, 4)], PS2: [at(b, 3), at(a, 4)] };
+      fill = { CS1: [at(a, 1), at(b, 2)], CS2: [at(b, 1), at(a, 2)], PS1: [at(a, 3), at(b, 4)], PS2: [at(b, 3), at(a, 4)] };
+      order = [['CS1', 'Cup semi-final 1'], ['CS2', 'Cup semi-final 2'], ['PS1', 'Plate semi-final 1'], ['PS2', 'Plate semi-final 2']];
     } else if (gs.length >= 3) {
-      const [a, b, c] = gs;
-      const seconds = rankAcross([a, b, c].map((g) => at(g, 2)).filter(Boolean)), thirds = rankAcross([a, b, c].map((g) => at(g, 3)).filter(Boolean));
-      if (seconds.level.length) problems.push(`Runners-up level across groups: ${seconds.level.map(name).join(', ')}`);
-      if (thirds.level.length) problems.push(`Third-placed teams level across groups: ${thirds.level.map(name).join(', ')}`);
-      semis = { CS1: [at(a, 1), seconds.list[0] || null], CS2: [at(b, 1), at(c, 1)], PS1: [seconds.list[1] || null, thirds.list[0] || null], PS2: [seconds.list[2] || null, thirds.list[1] || null] };
+      const three = gs.slice(0, 3);
+      const seed = (pos, label) => { const r = rankAcross(three.map((g) => at(g, pos)).filter(Boolean)); if (r.level.length) problems.push(`${label} level across groups: ${r.level.map(name).join(', ')}`); return r.list; };
+      const w = seed(1, 'Group winners'), ru = seed(2, 'Runners-up'), th = seed(3, 'Third-placed teams'), fo = seed(4, 'Fourth-placed teams');
+      const g = (l, i) => l[i] || null;
+      // Keep teams from the same group apart in the quarter-finals where possible
+      const apart = (top, low) => { if (top[2] && low[2] && low[1] && top[2].group_id === low[2].group_id) [low[1], low[2]] = [low[2], low[1]]; };
+      apart(w, ru); apart(th, fo);
+      fill = { CQ1: [g(w, 2), g(ru, 2)], CQ2: [g(ru, 0), g(ru, 1)], CS1: [g(w, 0), null], CS2: [g(w, 1), null],
+        PQ1: [g(th, 2), g(fo, 2)], PQ2: [g(fo, 0), g(fo, 1)], PS1: [g(th, 0), null], PS2: [g(th, 1), null] };
+      order = [['CQ1', 'Cup quarter-final 1'], ['CQ2', 'Cup quarter-final 2'], ['CS1', 'Cup semi-final 1'], ['CS2', 'Cup semi-final 2'],
+        ['PQ1', 'Plate quarter-final 1'], ['PQ2', 'Plate quarter-final 2'], ['PS1', 'Plate semi-final 1'], ['PS2', 'Plate semi-final 2']];
     }
-    return { semis, problems: [...new Set(problems)] };
+    return { fill, order, problems: [...new Set(problems)] };
   }
+
+  // Where the winner of each knockout game goes next: [game code, side]
+  const ADVANCE = { CQ1: ['CS2', 'away'], CQ2: ['CS1', 'away'], PQ1: ['PS2', 'away'], PQ2: ['PS1', 'away'],
+    CS1: ['CF', 'home'], CS2: ['CF', 'away'], PS1: ['PF', 'home'], PS2: ['PF', 'away'] };
 
   // Winner of a knockout game, or null if it is level with no penalties entered.
   function winner(m) {
@@ -84,6 +95,6 @@
     return m.home_pens > m.away_pens ? m.home_team_id : m.away_team_id;
   }
 
-  const api = { computeTables, rankAcross, qualifiers, winner };
+  const api = { computeTables, rankAcross, qualifiers, winner, ADVANCE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.LYFC_STANDINGS = api;
 })(typeof window !== 'undefined' ? window : globalThis);

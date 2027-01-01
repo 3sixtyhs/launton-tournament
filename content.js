@@ -76,7 +76,7 @@ window.LYFC_CONTENT = {
     <h2>Match time</h2>
     <div class="card"><ul>
       <li>Group games last ${s.group_match_mins} minutes, with no half-time.</li>
-      <li>Semi-finals and finals last ${s.knockout_match_mins} minutes, with no half-time.</li>
+      <li>Quarter-finals, semi-finals and finals last ${s.knockout_match_mins} minutes, with no half-time.</li>
       <li>Teams must be ready by their pitch 5 minutes before kick-off.</li>
     </ul></div>
     <h2>Kit and footballs</h2>
@@ -123,11 +123,12 @@ window.LYFC_CONTENT = {
         <li>Goal difference</li><li>Goals scored</li><li>Fewest goals conceded</li>
         <li>If teams are still exactly level, a penalty shoot-out between them, run by the control hub</li>
       </ol>
-      <p>Where an age group has three leagues, the best runners-up and best third-placed teams are compared across leagues on points, then goal difference, goals scored, fewest goals conceded, then a penalty shoot-out.</p>
-      <p>League tables are provisional until the control hub confirms them. Semi-finals are published once the tables are confirmed.</p>
+      <p><strong>Cup and Plate:</strong> the top two in each league go into the Cup, and the third and fourth into the Plate.</p>
+      <p>Where an age group has three leagues, six teams go into each competition. Teams finishing in the same position are ranked across the leagues on points, then goal difference, goals scored, fewest goals conceded, then a penalty shoot-out. The two best-ranked teams in each competition go straight to the semi-finals, and the other four play quarter-finals. Teams from the same league are kept apart in the quarter-finals where possible.</p>
+      <p>League tables are provisional until the control hub confirms them. The knockout games are published once the tables are confirmed.</p>
       <p>The winning team is responsible for taking the score card to the control hub so the result can be processed.</p>
     </div>
-    <h2>Semi-finals and finals</h2>
+    <h2>Quarter-finals, semi-finals and finals</h2>
     <div class="card">
       <p>If scores are level, one period of 3 minutes of extra time is played. If scores are still level, each team takes 3 penalties, then sudden death.</p>
       <ul>

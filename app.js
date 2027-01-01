@@ -32,7 +32,7 @@
   const sponsorName = (sp) => (sp && sp.name ? sp.name : '');
   const getPages = () => load('pages', () => db.from('info_pages').select('*').order('sort_order'));
 
-  const STAGE = { group: 'Group', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
+  const STAGE = { group: 'Group', cup_qf: 'Cup quarter-final', plate_qf: 'Plate quarter-final', cup_sf: 'Cup semi-final', cup_final: 'Cup final', plate_sf: 'Plate semi-final', plate_final: 'Plate final' };
 
   // ---------- Information ----------
   async function viewHome() {
@@ -43,8 +43,9 @@
     ags.forEach((a) => { if (a.match_date) { (days[a.match_date] ||= { AM: [], PM: [] })[a.session || 'AM'].push(a.name); } });
     const groupEnd = (start) => {
       const [h, m] = hhmm(start).split(':').map(Number);
-      const mins = h * 60 + m + 15 * (s.group_match_mins + s.gap_mins) + s.gap_before_semis_mins
-        + 2 * (s.knockout_match_mins + s.gap_mins) - s.gap_mins + s.gap_before_finals_mins + s.knockout_match_mins;
+      const round = 2 * (s.knockout_match_mins + s.gap_mins) - s.gap_mins;
+      // longest session: groups, then quarter-finals, semi-finals and finals
+      const mins = h * 60 + m + 15 * (s.group_match_mins + s.gap_mins) - s.gap_mins + s.gap_before_semis_mins + round + s.gap_before_semis_mins + round + s.gap_before_finals_mins + s.knockout_match_mins;
       const r = Math.ceil(mins / 15) * 15;
       return String(Math.floor(r / 60)).padStart(2, '0') + ':' + String(r % 60).padStart(2, '0');
     };
@@ -76,9 +77,10 @@
       <div class="card">
         <ul>
           <li>All age groups play six-a-side, in groups of six teams.</li>
-          <li>Group games last ${s.group_match_mins} minutes. Semi-finals and finals last ${s.knockout_match_mins} minutes.</li>
+          <li>Group games last ${s.group_match_mins} minutes. Knockout games last ${s.knockout_match_mins} minutes.</li>
           <li>A win is worth ${s.points_win} points, a scoring draw ${s.points_score_draw} and a 0-0 draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded. Teams still level have a penalty shoot-out.</li>
-          <li>After the group games, teams go into a Cup or a Plate competition, each with semi-finals and a final.</li>
+          <li>The top two in each group go into the Cup, and the third and fourth into the Plate. Each has semi-finals and a final.</li>
+          <li>Age groups with three groups play quarter-finals first. The two best-ranked teams in each competition go straight to the semi-finals.</li>
           <li>Academy, development centre, JPL and MJPL teams are not eligible to enter.</li>
           <li><a href="#/rules">Read the full tournament rules</a> and the <a href="#/refunds">refund policy</a>.</li>
         </ul>
@@ -175,15 +177,14 @@
       if (!rows.length) return `<div class="card"><h3>${esc(g.name)}</h3><p class="small">Teams will appear here once the groups are drawn.</p></div>`;
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
-        <tbody>${rows.map((r, i) => `<tr class="${twoGroups ? (i < 2 ? 'cup' : i < 4 ? 'plate' : '') : (i === 0 ? 'cup' : '')}">
+        <tbody>${rows.map((r, i) => `<tr class="${i < 2 ? 'cup' : i < 4 ? 'plate' : ''}">
           <td class="pos">${i + 1}</td><td>${esc(r.team_name)}</td>
           <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td>
           <td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference > 0 ? '+' : ''}${r.goal_difference}</td>
           <td class="num pts">${r.points}</td></tr>`).join('')}</tbody></table></div></div>`;
     };
-    const rule = twoGroups
-      ? 'The top two in each group go into the Cup. Third and fourth go into the Plate.'
-      : 'The three group winners and the best runner-up go into the Cup. The other two runners-up and the two best third-placed teams go into the Plate.';
+    const rule = 'The top two in each group go into the Cup. Third and fourth go into the Plate.'
+      + (twoGroups ? '' : ' With three groups there are quarter-finals, and the two best-ranked teams in each competition go straight to the semi-finals.');
     main.innerHTML = `
       <h1>League tables</h1>
       <p class="lede">Tables update automatically as scores come in.</p>
@@ -192,7 +193,7 @@
       <p class="small" style="margin-top:12px">${esc(ag ? ag.name + ': ' : '')}${rule}</p>
       <p class="small">Points: ${s.points_win} for a win, ${sd} for a scoring draw, ${s.points_draw} for a 0-0 draw.</p>
       <p class="small"><strong>${ag && ag.tables_confirmed_at ? 'These tables are final and confirmed by the control hub.' : 'These tables are provisional until confirmed by the control hub.'}</strong></p>
-      <div class="legend"><span><span class="key cup"></span>Cup place</span>${twoGroups ? '<span><span class="key plate"></span>Plate place</span>' : ''}</div>`;
+      <div class="legend"><span><span class="key cup"></span>Cup place</span><span><span class="key plate"></span>Plate place</span></div>`;
     bindPicker(viewTables);
   }
 
