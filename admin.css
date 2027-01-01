@@ -41,3 +41,28 @@ table.scores td.home, table.scores th.home { text-align: right; }
 table.scores tr.is-final td { background: #f3faf5; }
 tr.level td { background: #fff8e6; }
 .league .error ul { margin: 6px 0; padding-left: 20px; }
+
+.card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; }
+.scorecard { border: 1.5px solid #000; border-radius: 6px; padding: 4mm; background: #fff; color: #000; break-inside: avoid; font-size: 10.5pt; display: flex; flex-direction: column; gap: 2mm; min-height: 84mm; }
+.sc-top { display: flex; align-items: center; gap: 3mm; font-size: 9pt; line-height: 1.25; }
+.sc-top img { width: 11mm; height: 11mm; }
+.sc-ref { margin-left: auto; font-size: 17pt; font-weight: 800; border: 1.5px solid #000; border-radius: 4px; padding: 1mm 3mm; white-space: nowrap; }
+.sc-meta { display: flex; flex-wrap: wrap; gap: 1mm 5mm; border-top: 1px solid #000; border-bottom: 1px solid #000; padding: 1.5mm 0; }
+table.sc-teams { width: 100%; border-collapse: collapse; }
+table.sc-teams th { font-size: 8pt; text-transform: none; letter-spacing: 0; color: #000; padding: 0 0 1mm; border: 0; text-align: center; }
+table.sc-teams th:first-child { text-align: left; }
+table.sc-teams td { border: 0; padding: 1mm 0; font-weight: 700; font-size: 12pt; }
+table.sc-teams td.box { width: 22mm; padding: 1mm; }
+table.sc-teams td.box::after { content: ''; display: block; height: 11mm; border: 1.5px solid #000; border-radius: 3px; }
+.sc-note, .sc-foot { margin: 0; font-size: 7.5pt; line-height: 1.25; }
+.sc-sign { display: flex; justify-content: space-between; gap: 4mm; font-size: 9pt; margin-top: auto; }
+.pitch-cards { margin-bottom: 24px; }
+@media print {
+  @page { size: A4 portrait; margin: 9mm; }
+  body { background: #fff; }
+  .site-header, .no-print, .notice, #admin-error { display: none !important; }
+  main.wrap { max-width: none; padding: 0; }
+  .pitch-cards { break-before: page; margin: 0; }
+  .pitch-cards:first-of-type { break-before: auto; }
+  .card-grid { gap: 5mm; }
+}

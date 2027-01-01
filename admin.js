@@ -471,6 +471,48 @@
     });
   }
 
+  // ---------- Score cards (print) ----------
+  let cardPitch = '';
+  async function viewScoreCards() {
+    const [ags, groups, teams, pitches, allMatches, sponsors] = await Promise.all([
+      q(db.from('age_groups').select('*').order('sort_order')), q(db.from('groups').select('*')), q(db.from('teams').select('id,name')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id')), q(db.from('sponsors').select('kind,pitch_id,name,status'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    const [date, sess] = fxSession.split('|');
+    const agIds = new Set(ags.filter((a) => a.match_date === date && a.session === sess).map((a) => a.id));
+    const matches = allMatches.filter((m) => agIds.has(m.age_group_id) && m.pitch_id && (!cardPitch || String(m.pitch_id) === cardPitch));
+    const teamName = (id) => teams.find((t) => t.id === id)?.name;
+    const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
+    const card = (m) => `<div class="scorecard">
+        <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC Tournament</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
+        <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>Kick-off <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
+          <span>${esc(ags.find((a) => a.id === m.age_group_id)?.name)} · ${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || 'Group') : STAGE[m.stage])}</span></div>
+        <table class="sc-teams"><thead><tr><th>Team</th><th>Goals</th><th>Penalties</th></tr></thead><tbody>
+          <tr><td>${esc(teamName(m.home_team_id) || m.home_placeholder || '')}</td><td class="box"></td><td class="box"></td></tr>
+          <tr><td>${esc(teamName(m.away_team_id) || m.away_placeholder || '')}</td><td class="box"></td><td class="box"></td></tr></tbody></table>
+        <p class="sc-note">Penalties: fill in only if a semi-final or final ends level after extra time, or the control hub asks for a shoot-out.</p>
+        <div class="sc-sign"><span>Referee: ________________________</span><span>Signed: ________________</span></div>
+        <p class="sc-foot">Winning team: take this card to the control hub straight after the game. If it is a draw, the team named first takes it.</p>
+      </div>`;
+    const byPitch = pitches.map((p) => ({ p, list: matches.filter((m) => m.pitch_id === p.id) })).filter((x) => x.list.length);
+    main.innerHTML = `
+      <div class="no-print">
+        <h1>Score cards</h1>
+        <div class="toolbar">
+          <div class="field"><label>Session<select id="cd-session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}" ${k === fxSession ? 'selected' : ''}>${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</select></label></div>
+          <div class="field"><label>Pitch<select id="cd-pitch"><option value="">All pitches</option>${pitches.map((p) => `<option value="${p.id}" ${String(p.id) === cardPitch ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
+          <button class="btn" id="cd-print" type="button" ${matches.length ? '' : 'disabled'}>Print ${matches.length} score cards</button>
+        </div>
+        <p class="small">Cards are grouped by pitch, in kick-off order, six to an A4 page. Each pitch starts on a new page. Semi-final and final cards show who qualifies (for example "Winner Group A") until the tables are confirmed, so print those again afterwards if you want team names on them.</p>
+      </div>
+      ${byPitch.length ? byPitch.map((x) => `<section class="pitch-cards"><h2 class="no-print">${esc(x.p.name)} · ${x.list.length} games</h2><div class="card-grid">${x.list.map(card).join('')}</div></section>`).join('')
+        : '<p class="empty no-print">No fixtures with a pitch for this session yet.</p>'}`;
+    document.getElementById('cd-session').addEventListener('change', (e) => { fxSession = e.target.value; viewScoreCards().catch(fail); });
+    document.getElementById('cd-pitch').addEventListener('change', (e) => { cardPitch = e.target.value; viewScoreCards().catch(fail); });
+    document.getElementById('cd-print').addEventListener('click', () => window.print());
+  }
+
   // ---------- Age groups ----------
   async function viewAgeGroups() {
     const [ags, teams] = await Promise.all([q(db.from('age_groups').select('*').order('sort_order')), q(db.from('teams').select('age_group_id,status'))]);
@@ -596,7 +638,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
