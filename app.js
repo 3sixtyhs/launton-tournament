@@ -455,7 +455,7 @@
       document.title = s.name;
       const pick = document.getElementById('year-pick');
       if (pick && all.length > 1) {
-        pick.innerHTML = all.slice().reverse().map((t) => `<option value="${t.year}" ${t.id === s.id ? 'selected' : ''}>${t.year}${t.is_current ? '' : ' (past)'}</option>`).join('');
+        pick.innerHTML = all.slice().reverse().map((t) => `<option value="${t.year}" ${t.id === s.id ? 'selected' : ''}>${t.year}${t.is_current ? '' : t.year > (all.find((x) => x.is_current)?.year ?? t.year) ? ' (coming)' : ' (past)'}</option>`).join('');
         pick.hidden = false;
         pick.addEventListener('change', () => { sessionStorage.setItem('lyfc-year', pick.value); sessionStorage.removeItem('lyfc-ag'); location.href = location.pathname + '?year=' + encodeURIComponent(pick.value) + '#/'; });
       }
