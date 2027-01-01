@@ -206,12 +206,96 @@
     bindPicker(viewTables);
   }
 
+  // ---------- Enter a team ----------
+  async function viewEnter() {
+    delete cache.teams; delete cache.settings;
+    const [s, ags, teams, fees] = await Promise.all([getSettings(), getAgeGroups(), getTeams(), getFees()]);
+    const today = new Date().toISOString().slice(0, 10);
+    const fee = fees.find((f) => f.valid_until >= today);
+    if (!s.signup_open || !fee) {
+      main.innerHTML = `
+        <h1>Enter a team</h1>
+        <div class="card">
+          ${!fee ? '<p>Entries for this year have closed.</p>'
+            : `<p>Online entry on this site is not open yet.</p>${s.external_signup_url ? `<p>For now, please <a href="${esc(s.external_signup_url)}">enter through our Tournify page</a>.</p>` : ''}`}
+          <p>Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
+        </div>`;
+      return;
+    }
+    const taken = {};
+    teams.forEach((t) => { if (t.status === 'confirmed' || t.status === 'pending') taken[t.age_group_id] = (taken[t.age_group_id] || 0) + 1; });
+    const options = ags.filter((a) => a.entries_open).map((a) => {
+      const left = Math.max(a.team_cap - (taken[a.id] || 0), 0);
+      if (left === 0 && !a.waiting_list) return '';
+      return `<option value="${a.id}">${esc(a.name)} (${left === 0 ? 'full, waiting list only' : left + (left === 1 ? ' place left' : ' places left')})</option>`;
+    }).join('');
+    const teamRow = () => `<div class="team-row">
+        <div class="field"><label>Age group<select name="age_group_id" required><option value="">Choose an age group</option>${options}</select></label></div>
+        <div class="field"><label>Team name<input name="team_name" required maxlength="80" placeholder="For example, Launton Lions"></label></div>
+        <button type="button" class="link remove" aria-label="Remove this team">Remove</button>
+      </div>`;
+    main.innerHTML = `
+      <h1>Enter a team</h1>
+      <p class="lede">${esc(fmtMoney(fee.price_pence))} per team until ${esc(fmtDate(fee.valid_until))}. You can enter several teams at once.</p>
+      <form id="enter" class="card form" novalidate>
+        <h3>Your details</h3>
+        <div class="field"><label>Club name<input name="club" required maxlength="80" autocomplete="organization"></label></div>
+        <div class="field"><label>Manager's name<input name="manager" required maxlength="80" autocomplete="name"></label></div>
+        <div class="two">
+          <div class="field"><label>Email<input name="email" type="email" required maxlength="120" autocomplete="email"></label></div>
+          <div class="field"><label>Mobile number<input name="mobile" type="tel" required maxlength="20" autocomplete="tel"></label></div>
+        </div>
+        <h3>Teams</h3>
+        <div id="teams">${teamRow()}</div>
+        <button type="button" class="btn secondary" id="add">Add another team</button>
+        <label class="check"><input type="checkbox" name="eligible" required> I confirm my team is not an academy, development centre, JPL or MJPL team. These teams are not eligible to enter.</label>
+        <label class="check"><input type="checkbox" name="terms" required> I have read the <a href="#/rules" target="_blank" rel="noopener">tournament rules</a> and the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a>.</label>
+        <p class="error" id="err" hidden role="alert"></p>
+        <button type="submit" class="btn" id="go">Enter</button>
+        <p class="small">We use your details only to run the tournament and contact you about your entry.</p>
+      </form>`;
+    const form = document.getElementById('enter'), rows = document.getElementById('teams'), err = document.getElementById('err');
+    document.getElementById('add').addEventListener('click', () => {
+      if (rows.children.length >= 10) return;
+      rows.insertAdjacentHTML('beforeend', teamRow());
+    });
+    rows.addEventListener('click', (e) => { if (e.target.classList.contains('remove') && rows.children.length > 1) e.target.closest('.team-row').remove(); });
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      if (!form.checkValidity()) { form.reportValidity(); return; }
+      const fd = new FormData(form);
+      const p_teams = [...rows.querySelectorAll('.team-row')].map((r) => ({
+        age_group_id: Number(r.querySelector('[name=age_group_id]').value), name: r.querySelector('[name=team_name]').value.trim() }));
+      const go = document.getElementById('go');
+      go.disabled = true; go.textContent = 'Sending…';
+      const { data, error } = await db.rpc('enter_teams', { p_club: fd.get('club'), p_manager: fd.get('manager'), p_email: fd.get('email'),
+        p_mobile: fd.get('mobile'), p_eligible: fd.get('eligible') === 'on', p_teams });
+      if (error) {
+        err.textContent = error.code === 'P0001' ? error.message : 'Sorry, something went wrong and your entry was not saved. Please try again.';
+        err.hidden = false; go.disabled = false; go.textContent = 'Enter';
+        return;
+      }
+      delete cache.teams;
+      const held = data.teams.filter((t) => t.status === 'pending'), waiting = data.teams.filter((t) => t.status === 'waiting_list');
+      main.innerHTML = `
+        <h1>Entry received</h1>
+        ${held.length ? `<div class="card"><h3>Places held</h3><ul>${held.map((t) => `<li>${esc(t.name)}, ${esc(t.age_group)}</li>`).join('')}</ul>
+          <p><strong>Amount due: ${esc(fmtMoney(data.total_due_pence))}</strong></p>
+          <p>Online card payment is being set up. The club will email you with how to pay, and your place is confirmed once payment is received.</p></div>` : ''}
+        ${waiting.length ? `<h2>Waiting list</h2><div class="card"><ul>${waiting.map((t) => `<li>${esc(t.name)}, ${esc(t.age_group)}</li>`).join('')}</ul>
+          <p>These age groups are full. There is nothing to pay now. We will email you if a place becomes available.</p></div>` : ''}
+        <p style="margin-top:16px"><a href="#/age-groups">See all age groups</a></p>`;
+      window.scrollTo(0, 0);
+    });
+  }
+
   // ---------- Rules and refunds ----------
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
   async function viewRefunds() { main.innerHTML = window.LYFC_CONTENT.refunds; }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
