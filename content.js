@@ -13,10 +13,11 @@ window.LYFC_CONTENT = {
     <div class="card table-scroll"><table>
       <thead><tr><th></th><th>Morning session</th><th>Afternoon session</th></tr></thead>
       <tbody>
-        <tr><td><strong>Arrive and register from</strong></td><td>07:30</td><td>13:00</td></tr>
+        <tr><td><strong>Arrive from</strong></td><td>07:30</td><td>13:00</td></tr>
         <tr><td><strong>Managers' briefing</strong></td><td>08:45</td><td>13:45</td></tr>
         <tr><td><strong>First game</strong></td><td>09:00</td><td>14:00</td></tr>
-      </tbody></table></div>
+      </tbody></table>
+      <p class="small" style="margin-top:10px">When you arrive, register your team at the registration desk so we know you are here, and hand in your list of players.</p></div>
     <h2>Pitch layout</h2>
     <div class="card">
       <svg viewBox="0 0 640 250" role="img" aria-label="Pitch layout: control hub and food on the left, pitches 1 to 4 in a block of four, pitches 5 and 6 on the right" style="width:100%;height:auto;display:block">
