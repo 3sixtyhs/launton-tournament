@@ -281,6 +281,196 @@
     });
   }
 
+  // ---------- Scores ----------
+  const T = window.LYFC_STANDINGS;
+  async function viewScores() {
+    const [s, ags, groups, teams, pitches, allMatches] = await Promise.all([
+      q(db.from('tournament_settings').select('*').single()), q(db.from('age_groups').select('*').order('sort_order')),
+      q(db.from('groups').select('*').order('sort_order')), q(db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position').eq('status', 'confirmed')),
+      q(db.from('pitches').select('*').order('sort_order')), q(db.from('matches').select('*').order('kickoff').order('pitch_id'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    if (!sessions.includes(fxSession)) fxSession = sessions[0] || '';
+    const [date, sess] = fxSession.split('|');
+    const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
+    const agIds = new Set(sAgs.map((a) => a.id));
+    const matches = allMatches.filter((m) => agIds.has(m.age_group_id));
+    const byId = Object.fromEntries(matches.map((m) => [m.id, m]));
+    const teamName = (id) => teams.find((t) => t.id === id)?.name;
+    const pitchName = (id) => pitches.find((p) => p.id === id)?.name || '';
+    const agOf = (id) => ags.find((a) => a.id === id);
+    const isKO = (m) => m.stage !== 'group';
+    const num = (v) => (v == null ? '' : v);
+
+    const rowHtml = (m) => {
+      const ready = m.home_team_id && m.away_team_id;
+      const level = isKO(m) && m.home_score != null && m.home_score === m.away_score;
+      return `<tr data-id="${m.id}" data-ref="${esc((m.match_code || '').toLowerCase())}" class="${m.status === 'final' ? 'is-final' : ''}">
+        <td><strong>${esc(m.match_code || '')}</strong></td><td>${m.kickoff ? timeOf(m.kickoff) : ''}</td><td>${esc(pitchName(m.pitch_id))}</td>
+        <td>${esc(agOf(m.age_group_id)?.name)}<br><span class="small">${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || '') : STAGE[m.stage])}</span></td>
+        <td class="home">${esc(teamName(m.home_team_id) || m.home_placeholder || 'To be decided')}</td>
+        <td class="score-cell">${ready ? `<input class="sc" name="hs" type="number" min="0" max="99" inputmode="numeric" value="${num(m.home_score)}" aria-label="Goals for ${esc(teamName(m.home_team_id))}">
+          <span>–</span><input class="sc" name="as" type="number" min="0" max="99" inputmode="numeric" value="${num(m.away_score)}" aria-label="Goals for ${esc(teamName(m.away_team_id))}">
+          ${isKO(m) ? `<div class="pens" ${level ? '' : 'hidden'}><span class="small">Penalties</span>
+            <input class="sc" name="hp" type="number" min="0" max="99" inputmode="numeric" value="${num(m.home_pens)}" aria-label="Penalties for ${esc(teamName(m.home_team_id))}">
+            <span>–</span><input class="sc" name="ap" type="number" min="0" max="99" inputmode="numeric" value="${num(m.away_pens)}" aria-label="Penalties for ${esc(teamName(m.away_team_id))}"></div>` : ''}`
+          : '<span class="small">Waiting for teams</span>'}</td>
+        <td>${esc(teamName(m.away_team_id) || m.away_placeholder || 'To be decided')}</td>
+        <td><span class="badge ${m.status === 'final' ? 'confirmed' : 'waiting_list'} st">${m.status === 'final' ? 'Entered' : 'Not entered'}</span></td>
+        <td>${ready ? `<div class="actions"><button class="primary" data-act="save">Save</button>${m.status === 'final' ? '<button data-act="clear" class="danger">Clear</button>' : ''}</div>` : ''}</td></tr>`;
+    };
+
+    const leagueHtml = () => sAgs.map((a) => {
+      const gs = groups.filter((g) => g.age_group_id === a.id), ts = teams.filter((t) => t.age_group_id === a.id && t.group_id);
+      const gm = matches.filter((m) => m.age_group_id === a.id && m.stage === 'group');
+      const entered = gm.filter((m) => m.status === 'final').length;
+      const tables = T.computeTables(ts, matches, s), qf = T.qualifiers(gs, tables);
+      const complete = gm.length > 0 && entered === gm.length, confirmed = !!a.tables_confirmed_at;
+      const semiPlayed = matches.some((m) => m.age_group_id === a.id && isKO(m) && m.status === 'final');
+      const tbl = (g) => { const rows = tables[g.id] || []; return `<div><strong>${esc(g.name)}</strong><div class="table-scroll"><table class="admin">
+        <thead><tr><th>#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th>${confirmed ? '' : '<th>Shoot-out order</th>'}</tr></thead>
+        <tbody>${rows.map((r) => `<tr class="${r.levelWith.length ? 'level' : ''}"><td>${r.position}</td><td>${esc(r.team_name)}${r.levelWith.length ? ' <span class="badge low">Level</span>' : ''}</td>
+          <td class="num">${r.played}</td><td class="num">${r.won}</td><td class="num">${r.drawn}</td><td class="num">${r.lost}</td><td class="num">${r.goals_for}</td><td class="num">${r.goals_against}</td><td class="num">${r.goal_difference}</td><td class="num"><strong>${r.points}</strong></td>
+          ${confirmed ? '' : `<td>${r.levelWith.length || r.manual_rank != null ? `<input type="number" min="1" max="9" class="sc" data-rank="${r.team_id}" value="${num(r.manual_rank)}" aria-label="Shoot-out order for ${esc(r.team_name)}">` : ''}</td>`}</tr>`).join('')}</tbody></table></div></div>`; };
+      const pair = (code, label) => { const p = qf.semis?.[code]; return p ? `<li><strong>${label}:</strong> ${esc(p[0]?.team_name || 'To be decided')} v ${esc(p[1]?.team_name || 'To be decided')}</li>` : ''; };
+      return `<div class="card league" data-ag="${a.id}">
+        <div class="ag-head"><h3>${esc(a.name)}</h3><span class="small">${entered} of ${gm.length} group games entered</span></div>
+        <div class="grid cols-2" style="margin-top:8px">${gs.map(tbl).join('')}</div>
+        ${!confirmed && qf.problems.length ? `<div class="error" style="margin-top:10px"><strong>Teams are level and need a penalty shoot-out:</strong><ul>${qf.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+          Give each level team a shoot-out order (1 for the winner, 2 for the next) and press Save shoot-out order.</div>` : ''}
+        ${qf.semis ? `<p class="small" style="margin-top:10px"><strong>${confirmed ? 'Semi-finals' : 'Semi-finals if confirmed now'}</strong></p>
+          <ul class="small">${pair('CS1', 'Cup semi-final 1')}${pair('CS2', 'Cup semi-final 2')}${pair('PS1', 'Plate semi-final 1')}${pair('PS2', 'Plate semi-final 2')}</ul>` : '<p class="small" style="margin-top:10px">This age group has one group, so there are no semi-finals to fill.</p>'}
+        <div class="actions" style="margin-top:10px">
+          ${confirmed ? `<span class="badge confirmed">Tables confirmed and semi-finals published</span>${semiPlayed ? '' : '<button class="danger" data-lact="reopen">Reopen tables</button>'}`
+            : `<button data-lact="ranks">Save shoot-out order</button>
+               <button class="primary" data-lact="confirm" ${complete && !qf.problems.length && qf.semis ? '' : 'disabled'}>Confirm tables and publish semi-finals</button>`}
+        </div>
+        ${!confirmed && !complete ? '<p class="small">You can confirm once every group game has a score.</p>' : ''}
+      </div>`;
+    }).join('');
+
+    main.innerHTML = `
+      <h1>Enter scores</h1>${notice()}
+      <div class="toolbar">
+        <div class="field"><label>Session<select id="sc-session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}" ${k === fxSession ? 'selected' : ''}>${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</select></label></div>
+        <div class="field"><label>Find a game by reference<input id="sc-find" placeholder="For example BU12-07" autocomplete="off"></label></div>
+        <label class="check" style="margin:0 0 8px"><input type="checkbox" id="sc-todo"> Only show games without a score</label>
+      </div>
+      ${matches.length ? `<div class="card table-scroll"><table class="admin scores"><thead><tr><th>Ref</th><th>Time</th><th>Pitch</th><th>Game</th><th class="home">First team</th><th>Score</th><th>Second team</th><th></th><th></th></tr></thead>
+        <tbody>${matches.map(rowHtml).join('')}</tbody></table></div>
+        <p class="small">Type both scores and press Enter or Save. In a semi-final or final that ends level, penalty boxes appear.</p>` : '<p class="empty">No fixtures for this session yet. Make them in the Fixtures tab first.</p>'}
+      <h2>League tables</h2>
+      <p class="small">Semi-finals stay hidden from the public site until you confirm an age group's tables.</p>
+      <div class="grid" id="leagues">${leagueHtml()}</div>`;
+
+    const leagues = document.getElementById('leagues');
+    const refreshLeagues = () => { leagues.innerHTML = leagueHtml(); };
+    const tbody = main.querySelector('table.scores tbody');
+    const replaceRow = (m) => { const tr = tbody?.querySelector(`tr[data-id="${m.id}"]`); if (tr) tr.outerHTML = rowHtml(m); applyFilter(); };
+    const applyFilter = () => {
+      const f = document.getElementById('sc-find').value.trim().toLowerCase(), todo = document.getElementById('sc-todo').checked;
+      tbody?.querySelectorAll('tr').forEach((tr) => { tr.hidden = (f && !tr.dataset.ref.includes(f)) || (todo && tr.classList.contains('is-final')); });
+    };
+    document.getElementById('sc-session').addEventListener('change', (e) => { fxSession = e.target.value; viewScores().catch(fail); });
+    document.getElementById('sc-find').addEventListener('input', applyFilter);
+    document.getElementById('sc-todo').addEventListener('change', applyFilter);
+
+    // After a semi-final changes, put its winner into the final (or take them out again)
+    async function syncFinal(m) {
+      if (!m.stage.endsWith('_sf')) return;
+      const finalStage = m.stage === 'cup_sf' ? 'cup_final' : 'plate_final';
+      const fin = matches.find((x) => x.age_group_id === m.age_group_id && x.stage === finalStage);
+      if (!fin) return;
+      const side = /1$/.test(m.match_code || '') ? 'home_team_id' : 'away_team_id';
+      const w = T.winner(m);
+      if (fin[side] === w) return;
+      if (fin.status === 'final') throw new Error('the final for this age group already has a score. Clear the final first.');
+      await q(db.from('matches').update({ [side]: w, updated_at: new Date().toISOString() }).eq('id', fin.id));
+      fin[side] = w; replaceRow(fin);
+    }
+
+    tbody?.addEventListener('input', (e) => {
+      const tr = e.target.closest('tr'), pens = tr?.querySelector('.pens'); if (!pens) return;
+      const hs = tr.querySelector('[name=hs]').value, as = tr.querySelector('[name=as]').value;
+      pens.hidden = !(hs !== '' && as !== '' && hs === as);
+    });
+    tbody?.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) { e.preventDefault(); e.target.closest('tr').querySelector('button[data-act=save]')?.click(); } });
+    tbody?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      const tr = btn.closest('tr'), m = byId[Number(tr.dataset.id)];
+      try {
+        if (m.stage === 'group' && agOf(m.age_group_id).tables_confirmed_at) return alertBox(`The ${agOf(m.age_group_id).name} tables are confirmed. Reopen them below before changing a group score.`);
+        let patch;
+        if (btn.dataset.act === 'clear') {
+          if (!armed(btn)) return;
+          patch = { home_score: null, away_score: null, home_pens: null, away_pens: null, status: 'scheduled' };
+        } else {
+          const v = (n) => { const el = tr.querySelector(`[name=${n}]`); return el && el.value !== '' ? Number(el.value) : null; };
+          const hs = v('hs'), as = v('as');
+          if (hs == null || as == null || hs < 0 || as < 0 || !Number.isInteger(hs) || !Number.isInteger(as)) return alertBox(`Enter both scores for ${m.match_code || 'this game'}.`);
+          let hp = null, ap = null;
+          if (isKO(m) && hs === as) {
+            hp = v('hp'); ap = v('ap');
+            if (hp == null || ap == null || hp === ap) return alertBox(`${m.match_code || 'This game'} ended level, so enter the penalty shoot-out score. It cannot be a draw.`);
+          }
+          patch = { home_score: hs, away_score: as, home_pens: hp, away_pens: ap, status: 'final' };
+        }
+        const next = { ...m, ...patch };
+        if (isKO(m) && m.stage.endsWith('_sf')) {
+          const fin = matches.find((x) => x.age_group_id === m.age_group_id && x.stage === (m.stage === 'cup_sf' ? 'cup_final' : 'plate_final'));
+          if (fin && fin.status === 'final' && T.winner(next) !== T.winner(m)) return alertBox('The final for this age group already has a score. Clear the final first.');
+        }
+        await q(db.from('matches').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', m.id));
+        Object.assign(m, patch);
+        document.getElementById('admin-error')?.remove();
+        replaceRow(m);
+        await syncFinal(m);
+        refreshLeagues();
+        const nextInput = tbody.querySelector('tr:not(.is-final):not([hidden]) input[name=hs]');
+        if (btn.dataset.act === 'save' && nextInput) nextInput.focus();
+      } catch (err) { fail(err); }
+    });
+
+    leagues.addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-lact]'); if (!btn) return;
+      const card = btn.closest('.league'), a = agOf(Number(card.dataset.ag)), act = btn.dataset.lact;
+      const gs = groups.filter((g) => g.age_group_id === a.id), ts = teams.filter((t) => t.age_group_id === a.id && t.group_id);
+      const semiCodes = { CS1: 'cup_sf', CS2: 'cup_sf', PS1: 'plate_sf', PS2: 'plate_sf' };
+      const semiMatch = (code) => matches.find((m) => m.age_group_id === a.id && m.stage === semiCodes[code] && (m.match_code || '').endsWith(code));
+      try {
+        if (act === 'ranks') {
+          for (const inp of card.querySelectorAll('input[data-rank]')) {
+            const id = Number(inp.dataset.rank), val = inp.value === '' ? null : Number(inp.value), t = teams.find((x) => x.id === id);
+            if (t.manual_rank !== val) { await q(db.from('teams').update({ manual_rank: val }).eq('id', id)); t.manual_rank = val; }
+          }
+          refreshLeagues();
+        } else if (act === 'confirm') {
+          const tables = T.computeTables(ts, matches, s), qf = T.qualifiers(gs, tables);
+          if (qf.problems.length || !qf.semis) return alertBox('Some teams are still level. Enter the shoot-out order first.');
+          for (const code of Object.keys(semiCodes)) { if (!semiMatch(code)) return alertBox(`The fixtures for ${a.name} have no ${code} game. Rebuild or add it in the Fixtures tab.`); }
+          for (const g of gs) for (const r of tables[g.id] || []) {
+            await q(db.from('teams').update({ final_position: r.position }).eq('id', r.team_id)); teams.find((x) => x.id === r.team_id).final_position = r.position;
+          }
+          for (const code of Object.keys(semiCodes)) {
+            const m = semiMatch(code), [h, w] = qf.semis[code];
+            const patch = { home_team_id: h?.team_id ?? null, away_team_id: w?.team_id ?? null, updated_at: new Date().toISOString() };
+            await q(db.from('matches').update(patch).eq('id', m.id)); Object.assign(m, patch); replaceRow(m);
+          }
+          const now = new Date().toISOString();
+          await q(db.from('age_groups').update({ tables_confirmed_at: now }).eq('id', a.id)); a.tables_confirmed_at = now;
+          refreshLeagues();
+        } else if (act === 'reopen') {
+          if (!armed(btn)) return;
+          const ko = matches.filter((m) => m.age_group_id === a.id && isKO(m));
+          if (ko.some((m) => m.status === 'final')) return alertBox('A semi-final or final already has a score. Clear those scores first.');
+          for (const m of ko) { const patch = { home_team_id: null, away_team_id: null }; await q(db.from('matches').update(patch).eq('id', m.id)); Object.assign(m, patch); replaceRow(m); }
+          await q(db.from('teams').update({ final_position: null }).eq('age_group_id', a.id)); ts.forEach((t) => { t.final_position = null; });
+          await q(db.from('age_groups').update({ tables_confirmed_at: null }).eq('id', a.id)); a.tables_confirmed_at = null;
+          refreshLeagues();
+        }
+      } catch (err) { fail(err); }
+    });
+  }
+
   // ---------- Age groups ----------
   async function viewAgeGroups() {
     const [ags, teams] = await Promise.all([q(db.from('age_groups').select('*').order('sort_order')), q(db.from('teams').select('age_group_id,status'))]);
@@ -406,7 +596,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, fixtures: viewFixtures, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, fixtures: viewFixtures, scores: viewScores, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

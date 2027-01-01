@@ -19,7 +19,7 @@
   const getSettings = () => load('settings', () => db.from('tournament_settings').select('*').single());
   const getAgeGroups = () => load('age_groups', () => db.from('age_groups').select('*').order('sort_order'));
   const getGroups = () => load('groups', () => db.from('groups').select('*').order('sort_order'));
-  const getTeams = () => load('teams', () => db.from('teams').select('id,name,age_group_id,group_id,status'));
+  const getTeams = () => load('teams', () => db.from('teams').select('id,name,age_group_id,group_id,status,manual_rank,final_position'));
   const getFees = () => load('fees', () => db.from('fee_tiers').select('*').order('valid_until'));
   const getStandings = () => load('standings', () => db.from('standings').select('*'));
   const getMatches = () => load('matches', () => db.from('matches')
@@ -77,7 +77,7 @@
         <ul>
           <li>All age groups play six-a-side, in groups of six teams.</li>
           <li>Group games last ${s.group_match_mins} minutes. Semi-finals and finals last ${s.knockout_match_mins} minutes.</li>
-          <li>A win is worth ${s.points_win} points, a scoring draw ${s.points_score_draw} and a 0-0 draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded.</li>
+          <li>A win is worth ${s.points_win} points, a scoring draw ${s.points_score_draw} and a 0-0 draw ${s.points_draw}. Tables are ordered by points, then head to head, goal difference, goals scored and fewest goals conceded. Teams still level have a penalty shoot-out.</li>
           <li>After the group games, teams go into a Cup or a Plate competition, each with semi-finals and a final.</li>
           <li>Academy, development centre, JPL and MJPL teams are not eligible to enter.</li>
           <li><a href="#/rules">Read the full tournament rules</a> and the <a href="#/refunds">refund policy</a>.</li>
@@ -162,36 +162,16 @@
 
   // ---------- Tables ----------
   async function viewTables() {
-    const [ags, groups, standings, matches, s] = await Promise.all([getAgeGroups(), getGroups(), getStandings(), getMatches(), getSettings()]);
+    delete cache.teams;
+    const [ags, groups, teams, matches, s] = await Promise.all([getAgeGroups(), getGroups(), getTeams(), getMatches(), getSettings()]);
     const sd = s.points_score_draw ?? s.points_draw;
-    // Points, then head to head among the tied teams (mini-league), then goal difference, goals scored, fewest conceded
-    const orderGroup = (rows) => {
-      const byPts = {};
-      rows.forEach((r) => (byPts[r.points] ||= []).push(r));
-      const mini = {};
-      Object.values(byPts).forEach((tied) => {
-        const ids = new Set(tied.map((r) => r.team_id));
-        tied.forEach((r) => { mini[r.team_id] = 0; });
-        if (tied.length < 2) return;
-        matches.forEach((m) => {
-          if (m.stage !== 'group' || m.status !== 'final' || m.home_score == null || m.away_score == null) return;
-          if (!ids.has(m.home_team_id) || !ids.has(m.away_team_id)) return;
-          const draw = m.home_score > 0 ? sd : s.points_draw;
-          if (m.home_score > m.away_score) mini[m.home_team_id] += s.points_win;
-          else if (m.home_score < m.away_score) mini[m.away_team_id] += s.points_win;
-          else { mini[m.home_team_id] += draw; mini[m.away_team_id] += draw; }
-        });
-      });
-      return rows.slice().sort((a, b) => b.points - a.points || mini[b.team_id] - mini[a.team_id]
-        || b.goal_difference - a.goal_difference || b.goals_for - a.goals_for || a.goals_against - b.goals_against
-        || a.team_name.localeCompare(b.team_name));
-    };
+    const tables = window.LYFC_STANDINGS.computeTables(teams.filter((t) => t.status === 'confirmed' && t.group_id), matches, s);
     const id = pickedAge(ags);
     const ag = ags.find((a) => a.id === id);
     const gs = groups.filter((g) => g.age_group_id === id);
     const twoGroups = gs.length === 2;
     const table = (g) => {
-      const rows = orderGroup(standings.filter((r) => r.group_id === g.id));
+      const rows = tables[g.id] || [];
       if (!rows.length) return `<div class="card"><h3>${esc(g.name)}</h3><p class="small">Teams will appear here once the groups are drawn.</p></div>`;
       return `<div class="card"><h3>${esc(g.name)}</h3><div class="table-scroll"><table>
         <thead><tr><th class="pos">#</th><th>Team</th><th class="num">P</th><th class="num">W</th><th class="num">D</th><th class="num">L</th><th class="num">GF</th><th class="num">GA</th><th class="num">GD</th><th class="num">Pts</th></tr></thead>
@@ -211,6 +191,7 @@
       <div class="grid cols-2">${gs.map(table).join('')}</div>
       <p class="small" style="margin-top:12px">${esc(ag ? ag.name + ': ' : '')}${rule}</p>
       <p class="small">Points: ${s.points_win} for a win, ${sd} for a scoring draw, ${s.points_draw} for a 0-0 draw.</p>
+      <p class="small"><strong>${ag && ag.tables_confirmed_at ? 'These tables are final and confirmed by the control hub.' : 'These tables are provisional until confirmed by the control hub.'}</strong></p>
       <div class="legend"><span><span class="key cup"></span>Cup place</span>${twoGroups ? '<span><span class="key plate"></span>Plate place</span>' : ''}</div>`;
     bindPicker(viewTables);
   }

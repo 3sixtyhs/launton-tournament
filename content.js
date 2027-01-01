@@ -121,10 +121,10 @@ window.LYFC_CONTENT = {
       <ol>
         <li>Head-to-head result between the tied teams (a mini-league of the games between them if three or more are tied)</li>
         <li>Goal difference</li><li>Goals scored</li><li>Fewest goals conceded</li>
-        <li>Coin toss or drawing of lots by the tournament director</li>
+        <li>If teams are still exactly level, a penalty shoot-out between them, run by the control hub</li>
       </ol>
-      <p><strong>No penalty shoot-outs are used to decide league positions.</strong></p>
-      <p>Where an age group has three leagues, the best runners-up and best third-placed teams are compared across leagues on points, then goal difference, goals scored, fewest goals conceded, then coin toss or drawing of lots.</p>
+      <p>Where an age group has three leagues, the best runners-up and best third-placed teams are compared across leagues on points, then goal difference, goals scored, fewest goals conceded, then a penalty shoot-out.</p>
+      <p>League tables are provisional until the control hub confirms them. Semi-finals are published once the tables are confirmed.</p>
       <p>The winning team is responsible for taking the score card to the control hub so the result can be processed.</p>
     </div>
     <h2>Semi-finals and finals</h2>

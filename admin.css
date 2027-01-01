@@ -33,3 +33,11 @@ ul.team-list select { min-height: 32px; padding: 2px 6px; font-size: 0.85rem; }
 table.fixtures select { min-height: 34px; padding: 4px 6px; max-width: 190px; }
 table.fixtures input[type=time] { width: 110px; }
 .actions button:disabled { opacity: 0.5; cursor: default; }
+
+input.sc { width: 56px !important; text-align: center; font-weight: 700; display: inline-block !important; }
+.score-cell { white-space: nowrap; }
+.score-cell .pens { margin-top: 6px; }
+table.scores td.home, table.scores th.home { text-align: right; }
+table.scores tr.is-final td { background: #f3faf5; }
+tr.level td { background: #fff8e6; }
+.league .error ul { margin: 6px 0; padding-left: 20px; }
