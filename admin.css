@@ -73,6 +73,13 @@ tr.level td { background: #fff8e6; }
 .sc-pens-team { font-size: 7.5pt; font-weight: 700; line-height: 1.05; max-height: 6mm; overflow: hidden; overflow-wrap: anywhere; }
 .sc-kicks { display: flex; gap: 1mm; }
 .sc-kicks i { width: 5.2mm; height: 5.2mm; border: 1.2px solid #000; border-radius: 50%; background: #fff; display: flex; align-items: flex-start; justify-content: flex-start; font-style: normal; font-size: 4.5pt; line-height: 1; padding: 0.5mm 0 0 0.9mm; box-sizing: border-box; color: #555; }
+.scorecard.is-group .sc-score { flex: 1; }
+.scorecard.is-group .sc-team { flex: 1; }
+.scorecard.is-group .sc-name { font-size: 15pt; }
+.scorecard.is-group .sc-goal { height: 13mm; }
+.sc-name.sc-write { align-self: stretch; display: flex; flex-direction: column; justify-content: space-between; border-bottom: 1px solid #000; font-weight: 400; }
+.sc-name.sc-write small { font-size: 7pt; line-height: 1.1; color: #333; }
+.sc-pens-team.ph { font-weight: 400; font-size: 6.5pt; }
 .sc-pens-total { height: 6mm; border: 1.5px solid #000; border-radius: 3px; background: #fff; }
 .sc-foot { margin: auto 0 0; font-size: 7.5pt; line-height: 1.25; }
 .pitch-cards { margin-bottom: 24px; }

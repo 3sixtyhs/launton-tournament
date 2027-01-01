@@ -494,20 +494,21 @@
     const matches = allMatches.filter((m) => agIds.has(m.age_group_id) && m.pitch_id && (!cardPitch || String(m.pitch_id) === cardPitch));
     const teamName = (id) => teams.find((t) => t.id === id)?.name;
     const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
-    const card = (m) => `<div class="scorecard">
+    const nameCell = (id, ph) => (teamName(id) ? `<span class="sc-name">${esc(teamName(id))}</span>` : `<span class="sc-name sc-write"><small>${esc(ph || 'Team')}</small></span>`);
+    const card = (m) => `<div class="scorecard ${m.stage === 'group' ? 'is-group' : 'is-ko'}">
         <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
         <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>KO <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
           <span>${esc(ags.find((a) => a.id === m.age_group_id)?.name)} · ${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || 'Group') : STAGE[m.stage])}</span></div>
         <div class="sc-score">
           <div class="sc-score-head"><span>${m.stage === 'group' ? 'Final score' : 'Final score, including any extra time'}</span><span>Goals</span></div>
-          <div class="sc-team"><span class="sc-name">${esc(teamName(m.home_team_id) || m.home_placeholder || '')}</span><span class="sc-goal"></span></div>
-          <div class="sc-team"><span class="sc-name">${esc(teamName(m.away_team_id) || m.away_placeholder || '')}</span><span class="sc-goal"></span></div>
+          <div class="sc-team">${nameCell(m.home_team_id, m.home_placeholder)}<span class="sc-goal"></span></div>
+          <div class="sc-team">${nameCell(m.away_team_id, m.away_placeholder)}<span class="sc-goal"></span></div>
         </div>
         ${m.stage === 'group' ? '' : `<div class="sc-pens">
           <div class="sc-pens-title"><b>Penalties</b> only if still level. First 3: mark &#10003; scored or &#10007; missed.</div>
           <div class="sc-pens-grid">
             <span></span><span class="sc-pens-lab three">First 3 kicks</span><span class="sc-pens-lab sd">Sudden death tally</span><span class="sc-pens-lab">Total</span>
-            ${[m.home_team_id, m.away_team_id].map((id, i) => `<span class="sc-pens-team">${esc(teamName(id) || (i ? m.away_placeholder : m.home_placeholder) || '')}</span>
+            ${[m.home_team_id, m.away_team_id].map((id, i) => `<span class="sc-pens-team${teamName(id) ? '' : ' ph'}">${esc(teamName(id) || (i ? m.away_placeholder : m.home_placeholder) || '')}</span>
             <span class="sc-kicks three">${[1, 2, 3].map((n) => `<i>${n}</i>`).join('')}</span>
             <span class="sc-tally"></span>
             <span class="sc-pens-total"></span>`).join('')}
@@ -524,7 +525,7 @@
           <div class="field"><label>Pitch<select id="cd-pitch"><option value="">All pitches</option>${pitches.map((p) => `<option value="${p.id}" ${String(p.id) === cardPitch ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label></div>
           <button class="btn" id="cd-print" type="button" ${matches.length ? '' : 'disabled'}>Print ${matches.length} score cards</button>
         </div>
-        <p class="small">Cards are grouped by pitch, in kick-off order, six to an A4 page. Each pitch starts on a new page. Knockout cards have a penalty shoot-out grid (three kicks each, then a tally box for sudden death) and show who qualifies (for example "Winner Group A") until the tables are confirmed, so print those again afterwards if you want team names on them.</p>
+        <p class="small">Cards are grouped by pitch, in kick-off order, six to an A4 page. Each pitch starts on a new page. Knockout cards have a penalty shoot-out grid (three kicks each, then a tally box for sudden death). Until the tables are confirmed they show who qualifies in small print (for example "Winner Group A") above a line to write the team name on.</p>
       </div>
       ${byPitch.length ? byPitch.map((x) => `<section class="pitch-cards"><h2 class="no-print">${esc(x.p.name)} · ${x.list.length} games</h2><div class="card-grid">${x.list.map(card).join('')}</div></section>`).join('')
         : '<p class="empty no-print">No fixtures with a pitch for this session yet.</p>'}`;
