@@ -179,3 +179,19 @@ ul.vol-people li.small { background: none; border: 0; padding: 3px 0; }
 .cov .ok { background: var(--good); } .cov .part { background: #f2c94c; } .cov .none { background: #e5484d; }
 .add-person input[type=time] { width: 112px; }
 @media print { .cov span { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+table.overview { min-width: 760px; }
+table.overview th { text-align: center; white-space: nowrap; }
+table.overview th:first-child, table.overview td:first-child { text-align: left; white-space: nowrap; }
+table.overview td { text-align: center; vertical-align: middle; padding: 8px 10px; }
+table.overview td a { display: block; text-decoration: none; color: inherit; }
+table.overview .cov { margin: 0 0 3px; height: 8px; }
+table.overview .ov-text { font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+td.ov-ok { background: #f3faf5; } td.ov-ok .ov-text, tfoot td.ov-ok { color: var(--good); }
+td.ov-part { background: #fff8e6; } td.ov-part .ov-text, tfoot td.ov-part { color: #8a6500; }
+td.ov-none { background: #fef3f2; } td.ov-none .ov-text { color: #b42318; }
+td.ov-empty { background: #f3f4f6; color: var(--muted); }
+table.overview tfoot td { border-top: 2px solid var(--line); }
+.rota-row.flash { animation: rota-flash 1.6s ease-out; }
+@keyframes rota-flash { from { background: #fff3b0; } to { background: transparent; } }
+@media print { table.overview td, table.overview .cov span { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }

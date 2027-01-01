@@ -678,6 +678,24 @@
         <div class="r-people"><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
           <div class="add-person no-print"><input name="pname" placeholder="Add a name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile"><input type="time" name="pfrom" value="${hm(x.start_time)}" aria-label="From"><span>to</span><input type="time" name="pto" value="${hm(x.end_time)}" aria-label="To">${isRef(x) ? '<label class="r-open"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></div>
       </div>`;
+    // Overview: every job against every session, so the gaps across all the days show in one place
+    const sessOf = (x) => x.shift_date + '|' + (hm(x.start_time) < '12:30' ? 'AM' : 'PM');
+    const cols = [...new Set(sessions.concat(shifts.map(sessOf)))].sort();
+    const roleNames = [...new Set(shifts.map((x) => x.role))].sort((a, b) => { const i = ROLES.findIndex((r) => r.toLowerCase() === a.toLowerCase()), j = ROLES.findIndex((r) => r.toLowerCase() === b.toLowerCase()); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.localeCompare(b); });
+    const shortHours = (x) => gaps(x).reduce((n, g) => n + (x.needed - g.count) * (g.to - g.from) / 60, 0);
+    const hrs = (n) => (Number.isInteger(n) ? n : n.toFixed(1)) + (n === 1 ? ' hour' : ' hours');
+    const cellFor = (role, k) => { const list = shifts.filter((x) => x.role === role && sessOf(x) === k);
+      if (!list.length) return '<td class="ov-empty"><span class="small">No slot</span></td>';
+      const short = list.reduce((n, x) => n + shortHours(x), 0), any = list.some((x) => x.people.length);
+      return `<td class="${short ? (any ? 'ov-part' : 'ov-none') : 'ov-ok'}"><a href="#/volunteers" data-goto="${list[0].id}">${list.map(coverBar).join('')}<span class="ov-text">${short ? hrs(short) + ' to fill' : 'Covered'}</span></a></td>`; };
+    const colShort = (k) => shifts.filter((x) => sessOf(x) === k).reduce((n, x) => n + shortHours(x), 0);
+    const totalShort = shifts.reduce((n, x) => n + shortHours(x), 0);
+    const colHead = (k) => { const [d, x] = k.split('|'); return `<th>${esc(dayLabel(d))}<br><span class="small">${x === 'AM' ? 'Morning' : 'Afternoon'}</span></th>`; };
+    const overview = !cols.length ? '' : `<h2>Overview of all days</h2>
+      <p class="small">Each box is one job in one session. Green is fully covered, amber is partly covered, red has nobody yet, and grey means no slot has been set up. Click a box to jump to it. ${totalShort ? `<strong>${hrs(totalShort)} of volunteer time still to fill in total.</strong>` : (shifts.length ? '<strong>Everything set up is covered.</strong>' : '')}</p>
+      <div class="card table-scroll"><table class="admin overview"><thead><tr><th>Job</th>${cols.map(colHead).join('')}</tr></thead>
+        <tbody>${roleNames.map((r) => `<tr><td><strong>${esc(r)}</strong></td>${cols.map((k) => cellFor(r, k)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="small">No slots yet.</td></tr>`}</tbody>
+        <tfoot><tr><td><strong>Still to fill</strong></td>${cols.map((k) => { const has = shifts.some((x) => sessOf(x) === k), n = colShort(k); return `<td class="${!has ? 'ov-empty' : n ? 'ov-part' : 'ov-ok'}"><strong>${!has ? 'Not set up' : n ? hrs(n) : 'Covered'}</strong></td>`; }).join('')}</tr></tfoot></table></div>`;
     main.innerHTML = `
       <div class="no-print">
       <h1>Volunteers and referees</h1>${notice()}
@@ -688,7 +706,8 @@
       <div class="card"><h3>Quick start for a session</h3>
         <p class="small">Adds the usual slots for one session in one go. You can change the times and numbers afterwards. Slots that already exist are not added twice.</p>
         <div class="toolbar">${sessionPicker('vol-session', sessions)}
-          <button type="button" class="btn" id="vol-std">Add volunteer slots</button><button type="button" class="btn" id="vol-refs">Add referee slots (3 referees per 2 pitches)</button></div></div>
+          <button type="button" class="btn" id="vol-std">Add volunteer slots</button><button type="button" class="btn" id="vol-refs">Add referee slots (3 referees per 2 pitches)</button>
+          <button type="button" class="btn secondary" id="vol-all">Set up every session at once</button></div></div>
       <form class="card" id="vol-add"><h3>Add one slot</h3>
         <div class="grid-form">
           <div class="field"><label>Job<input name="role" list="vol-roles" required maxlength="60" placeholder="For example, BBQ"></label><datalist id="vol-roles">${ROLES.map((r) => `<option value="${r}"></option>`).join('')}</datalist></div>
@@ -703,6 +722,7 @@
         <label class="check"><input type="checkbox" name="open" checked> Volunteers can sign up for this on the public page</label>
         <button class="btn" type="submit">Add slot</button></form>
       </div>
+      ${overview}
       ${dates.concat([...new Set(shifts.map((x) => x.shift_date))].filter((d) => !dates.includes(d))).map((d) => { const day = shifts.filter((x) => x.shift_date === d); if (!day.length) return '';
         return `<h2>${esc(dayLabel(d))}</h2><div class="card rota-list">${day.map(row).join('')}</div>`; }).join('')
         || '<p class="empty">No slots yet. Use the quick start above.</p>'}`;
@@ -715,14 +735,20 @@
     };
     const sessTimes = () => { const [d, x] = document.getElementById('vol-session').value.split('|'); return { d, x }; };
     document.getElementById('vol-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); });
-    document.getElementById('vol-std').addEventListener('click', async () => { try { const { d, x } = sessTimes(); const from = x === 'AM' ? '07:30' : '13:00', to = x === 'AM' ? '13:00' : '18:30';
-      await addMany([['Car parking', 3], ['Control hub', 2], ['BBQ', 3], ['Slushies', 2], ['General help', 4]].map(([role, n]) => ({ role, shift_date: d, start_time: from, end_time: to, needed: n, open_signup: true })), 'volunteer slots'); } catch (e) { fail(e); } });
-    document.getElementById('vol-refs').addEventListener('click', async () => { try { const { d, x } = sessTimes();
+    const stdRows = (d, x) => { const from = x === 'AM' ? '07:30' : '13:00', to = x === 'AM' ? '13:00' : '18:30';
+      return [['Car parking', 3], ['Control hub', 2], ['BBQ', 3], ['Slushies', 2], ['General help', 4]].map(([role, n]) => ({ role, shift_date: d, start_time: from, end_time: to, needed: n, open_signup: true })); };
+    document.getElementById('vol-std').addEventListener('click', async () => { try { const { d, x } = sessTimes(); await addMany(stdRows(d, x), 'volunteer slots'); } catch (e) { fail(e); } });
+    const refRows = (d, x) => {
       const agIds = ags.filter((a) => a.match_date === d && a.session === x).map((a) => a.id), used = [...new Set(matches.filter((m) => agIds.includes(m.age_group_id) && m.pitch_id).map((m) => m.pitch_id))];
       const ps = pitches.filter((pt) => !used.length || used.includes(pt.id)), from = hm(x === 'AM' ? s.am_start : s.pm_start), to = x === 'AM' ? '13:00' : '18:30';
       // pitches are paired in order (1 and 2, 3 and 4, 5 and 6); three referees share each pair so one is always resting
       const pairs = []; for (let i = 0; i < ps.length; i += 2) pairs.push(ps.slice(i, i + 2));
-      await addMany(pairs.map((pr) => ({ role: 'Referee', shift_date: d, start_time: from, end_time: to, needed: pr.length === 2 ? 3 : 2, pitch_id: pr[0].id, pitch_id_2: pr[1]?.id || null, open_signup: false })), 'referee slots'); } catch (e) { fail(e); } });
+      return pairs.map((pr) => ({ role: 'Referee', shift_date: d, start_time: from, end_time: to, needed: pr.length === 2 ? 3 : 2, pitch_id: pr[0].id, pitch_id_2: pr[1]?.id || null, open_signup: false })); };
+    document.getElementById('vol-refs').addEventListener('click', async () => { try { const { d, x } = sessTimes(); await addMany(refRows(d, x), 'referee slots'); } catch (e) { fail(e); } });
+    document.getElementById('vol-all').addEventListener('click', async (e) => { if (!armed(e.currentTarget)) return;
+      try { await addMany(sessions.flatMap((k) => { const [d, x] = k.split('|'); return stdRows(d, x).concat(refRows(d, x)); }), 'slots across all sessions'); } catch (err) { fail(err); } });
+    main.querySelector('table.overview')?.addEventListener('click', (e) => { const a = e.target.closest('[data-goto]'); if (!a) return; e.preventDefault();
+      const el = main.querySelector(`.rota-row[data-id="${a.dataset.goto}"]`); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); } });
     document.getElementById('vol-add').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target);
       try { if (fd.get('end') <= fd.get('start')) return alertBox('The finish time needs to be after the start time.');
         await q(db.from('volunteer_shifts').insert({ tournament_id: TID, role: fd.get('role').trim(), shift_date: fd.get('date'), start_time: fd.get('start'), end_time: fd.get('end'), needed: Number(fd.get('needed')),
