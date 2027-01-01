@@ -145,3 +145,6 @@ img.crest { border-radius: 0; }
 .team-cell { white-space: nowrap; }
 .team-cell .crest { margin-right: 8px; }
 .match .home .crest { margin-left: 8px; } .match .away .crest { margin-right: 8px; }
+
+.grid.cols-2 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 470px), 1fr)); }
+table td.num, table th.num { padding-left: 5px; padding-right: 5px; }
