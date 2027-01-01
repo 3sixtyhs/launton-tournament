@@ -28,6 +28,7 @@
   const getSponsors = () => load('sponsors', () => db.from('sponsors').select('*').order('sort_order').order('id'));
   const getPitches = () => load('pitches', () => db.from('pitches').select('*').order('sort_order'));
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '');
+  const logoUrl = (u) => (/^sponsors\/[\w.-]+$/.test(u || '') ? u : safeUrl(u));
   const sponsorName = (sp) => (sp && sp.name ? sp.name : '');
   const getPages = () => load('pages', () => db.from('info_pages').select('*').order('sort_order'));
 
@@ -349,7 +350,7 @@
       const label = (sp) => sp.kind === 'pitch' ? (pitches.find((p) => p.id === sp.pitch_id)?.name || 'Pitch') + ' sponsor'
         : sp.kind === 'age_group' ? (ags.find((a) => a.id === sp.age_group_id)?.name || 'Age group') + ' sponsor' : 'Tournament sponsor';
       const tile = (sp) => {
-        const url = safeUrl(sp.website), logo = safeUrl(sp.logo_url);
+        const url = safeUrl(sp.website), logo = logoUrl(sp.logo_url);
         const inner = `${logo ? `<img src="${esc(logo)}" alt="${esc(sp.name)}" loading="lazy">` : `<strong>${esc(sp.name)}</strong>`}<span>${esc(label(sp))}</span>`;
         return url ? `<a class="sponsor" href="${esc(url)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="sponsor">${inner}</div>`;
       };
