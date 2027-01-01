@@ -495,8 +495,8 @@
     const teamName = (id) => teams.find((t) => t.id === id)?.name;
     const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
     const card = (m) => `<div class="scorecard">
-        <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC Tournament</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
-        <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>Kick-off <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
+        <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
+        <div class="sc-meta"><span><b>${esc(pitches.find((p) => p.id === m.pitch_id)?.name || '')}</b>${pitchSponsor(m.pitch_id) ? ' · ' + esc(pitchSponsor(m.pitch_id)) : ''}</span><span>KO <b>${m.kickoff ? timeOf(m.kickoff) : ''}</b></span>
           <span>${esc(ags.find((a) => a.id === m.age_group_id)?.name)} · ${esc(m.stage === 'group' ? (groups.find((g) => g.id === m.group_id)?.name || 'Group') : STAGE[m.stage])}</span></div>
         <div class="sc-score">
           <div class="sc-score-head"><span>${m.stage === 'group' ? 'Final score' : 'Final score, including any extra time'}</span><span>Goals</span></div>
