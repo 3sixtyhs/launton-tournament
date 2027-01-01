@@ -159,6 +159,25 @@
     if (sel) sel.addEventListener('change', () => { sessionStorage.setItem('lyfc-ag', sel.value); render(); });
   }
 
+  // ---------- Sponsors: tiles, and the fixed banner on age group pages ----------
+  const sponsorTile = (sp, label, extra = '') => {
+    const url = safeUrl(sp.website), logo = logoUrl(sp.logo_url);
+    const inner = `<span class="sp-label">${esc(label)}</span>${logo ? `<img src="${esc(logo)}" alt="${esc(sp.name)}">` : `<strong>${esc(sp.name)}</strong>`}`;
+    return url ? `<a class="sponsor" href="${esc(url)}" target="_blank" rel="noopener sponsored" ${extra}>${inner}</a>` : `<div class="sponsor">${inner}</div>`;
+  };
+  // The age group's own sponsor, then the sponsor of each pitch that age group plays on
+  function fixedSponsors(ag, sponsors, matches) {
+    if (!ag) return '';
+    const own = sponsors.find((sp) => sp.kind === 'age_group' && sp.age_group_id === ag.id && sp.name);
+    const pitchIds = [], pitchName = {};
+    matches.filter((m) => m.age_group_id === ag.id && m.pitch_id).forEach((m) => { if (!pitchIds.includes(m.pitch_id)) pitchIds.push(m.pitch_id); if (m.pitch) pitchName[m.pitch_id] = m.pitch.name; });
+    const onPitch = pitchIds.map((id) => sponsors.find((sp) => sp.kind === 'pitch' && sp.pitch_id === id && sp.name)).filter(Boolean)
+      .sort((a, b) => String(pitchName[a.pitch_id]).localeCompare(String(pitchName[b.pitch_id]), undefined, { numeric: true }));
+    const tiles = (own ? [sponsorTile(own, ag.name + ' sponsored by')] : []).concat(onPitch.map((sp) => sponsorTile(sp, (pitchName[sp.pitch_id] || 'Pitch') + ' sponsored by')));
+    if (!own) tiles.push(`<a class="sponsor cta-tile" href="#/sponsors"><span class="sp-label">${esc(ag.name)}</span><strong>Sponsor this age group</strong></a>`);
+    return `<div class="fixed-sponsors" aria-label="Sponsors of ${esc(ag.name)}">${tiles.join('')}</div>`;
+  }
+
   // ---------- Fixtures ----------
   async function viewFixtures() {
     const [ags, matches, sponsors, teams, clubs] = await Promise.all([getAgeGroups(), getMatches(), getSponsors(), getTeams(), getClubs()]);
@@ -181,6 +200,7 @@
       <h1>Fixtures and results</h1>
       <p class="lede">Scores appear here as soon as they are entered on the day.</p>
       ${agePicker(ags, id)}
+      ${fixedSponsors(ags.find((a) => a.id === id), sponsors, matches)}
       ${list.length ? `<div class="card">${list.map(row).join('')}</div>`
         : '<p class="empty">Fixtures for this age group will be published once entries have closed.</p>'}`;
     bindPicker(viewFixtures);
@@ -189,7 +209,7 @@
   // ---------- Tables ----------
   async function viewTables() {
     delete cache.teams;
-    const [ags, groups, teams, matches, s, clubs] = await Promise.all([getAgeGroups(), getGroups(), getTeams(), getMatches(), getSettings(), getClubs()]);
+    const [ags, groups, teams, matches, s, clubs, sponsors] = await Promise.all([getAgeGroups(), getGroups(), getTeams(), getMatches(), getSettings(), getClubs(), getSponsors()]);
     const crest = crestMaker(teams, clubs);
     const sd = s.points_score_draw ?? s.points_draw;
     const tables = window.LYFC_STANDINGS.computeTables(teams.filter((t) => t.status === 'confirmed' && t.group_id), matches, s);
@@ -214,6 +234,7 @@
       <h1>League tables</h1>
       <p class="lede">Tables update automatically as scores come in.</p>
       ${agePicker(ags, id)}
+      ${fixedSponsors(ag, sponsors, matches)}
       <div class="grid cols-2">${gs.map(table).join('')}</div>
       <p class="small" style="margin-top:12px">${esc(ag ? ag.name + ': ' : '')}${rule}</p>
       <p class="small">Points: ${s.points_win} for a win, ${sd} for a scoring draw, ${s.points_draw} for a 0-0 draw.</p>
@@ -357,13 +378,16 @@
       const named = sponsors.filter((sp) => sp.name);
       const label = (sp) => sp.kind === 'pitch' ? (pitches.find((p) => p.id === sp.pitch_id)?.name || 'Pitch') + ' sponsor'
         : sp.kind === 'age_group' ? (ags.find((a) => a.id === sp.age_group_id)?.name || 'Age group') + ' sponsor' : 'Tournament sponsor';
-      const tile = (sp) => {
-        const url = safeUrl(sp.website), logo = logoUrl(sp.logo_url);
-        const inner = `${logo ? `<img src="${esc(logo)}" alt="${esc(sp.name)}" loading="lazy">` : `<strong>${esc(sp.name)}</strong>`}<span>${esc(label(sp))}</span>`;
-        return url ? `<a class="sponsor" href="${esc(url)}" target="_blank" rel="noopener sponsored">${inner}</a>` : `<div class="sponsor">${inner}</div>`;
-      };
-      el.innerHTML = `<div class="wrap"><p class="strip-title">${named.length ? 'Thank you to our sponsors' : 'Sponsor the Launton tournament'}</p>
-        <div class="sponsor-row">${named.map(tile).join('')}<a class="sponsor cta-tile" href="#/sponsors"><strong>Your business here</strong><span>Pitches and age groups available</span></a></div></div>`;
+      const cta = (extra = '') => `<a class="sponsor cta-tile" href="#/sponsors" ${extra}><span class="sp-label">Pitches and age groups available</span><strong>Your business here</strong></a>`;
+      // one set of tiles, repeated until it is long enough to fill a wide screen, then doubled so the loop is seamless
+      const set = (extra) => named.map((sp) => sponsorTile(sp, label(sp), extra)).concat(cta(extra));
+      const reps = Math.max(1, Math.ceil(8 / (named.length + 1)));
+      const half = (extra) => Array.from({ length: reps }, () => set(extra).join('')).join('');
+      el.innerHTML = `<div class="wrap"><p class="strip-title">${named.length ? 'Thank you to our sponsors' : 'Sponsor the Launton tournament'}</p></div>
+        <div class="sponsor-marquee"><div class="sponsor-track" style="animation-duration:${(named.length + 1) * reps * 6}s">
+          <div class="sponsor-half">${set('').join('')}${reps > 1 ? `<span class="sp-repeat" aria-hidden="true">${Array.from({ length: reps - 1 }, () => set('tabindex="-1"').join('')).join('')}</span>` : ''}</div>
+          <div class="sponsor-half sp-repeat" aria-hidden="true">${half('tabindex="-1"')}</div>
+        </div></div>`;
     } catch (e) { el.innerHTML = ''; }
   }
 
@@ -371,7 +395,7 @@
   const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch (e) { /* private mode */ } } };
   async function viewMyTeam() {
     delete cache.matches; delete cache.teams;
-    const [s, ags, groups, allTeams, matches, clubs] = await Promise.all([getSettings(), getAgeGroups(), getGroups(), getTeams(), getMatches(), getClubs()]);
+    const [s, ags, groups, allTeams, matches, clubs, sponsors] = await Promise.all([getSettings(), getAgeGroups(), getGroups(), getTeams(), getMatches(), getClubs(), getSponsors()]);
     const teams = allTeams.filter((t) => t.status === 'confirmed'), crest = crestMaker(teams, clubs);
     const key = 'lyfc-my-team-' + s.year, agName = (id) => ags.find((a) => a.id === id)?.name || '';
     const mine = teams.find((t) => String(t.id) === store.get(key));
@@ -412,6 +436,7 @@
     main.innerHTML = `
       <div class="my-head">${crest(mine.id)}<div><h1>${esc(mine.name)}</h1><p class="lede" style="margin:0">${esc(ag?.name || '')}${grp ? ' · ' + esc(grp.name) : ''}${ag?.match_date ? ' · ' + esc(fmtDate(ag.match_date)) + (ag.session === 'AM' ? ', morning' : ', afternoon') : ''}</p></div>
         <button type="button" class="btn secondary" id="change-team">Change team</button></div>
+      ${fixedSponsors(ag, sponsors, matches)}
       ${next ? `<h2>Next game</h2><div class="card next-game"><div class="big">${next.kickoff ? fmtTime(next.kickoff) : 'Time to be confirmed'}${next.pitch ? ' · ' + esc(next.pitch.name) : ''}</div>
         <div>${esc(mine.name)} v <strong>${esc(oppo(next).name || 'To be decided')}</strong> <span class="small">${esc(next.match_code || '')} · ${esc(stage(next))}</span></div></div>`
         : (games.length ? '<h2>Next game</h2><div class="card"><p>No more games scheduled for this team.</p></div>' : '')}
