@@ -635,35 +635,43 @@
     const [s, ags, pitches, shifts, priv, matches] = await Promise.all([
       q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
       q(db.from('pitches').select('*').order('sort_order')),
-      q(db.from('volunteer_shifts').select('*, people:volunteer_signups(id,display_name)').eq('tournament_id', TID).order('shift_date').order('start_time').order('role').order('pitch_id')),
+      q(db.from('volunteer_shifts').select('*, people:volunteer_signups(id,display_name,qualified)').eq('tournament_id', TID).order('shift_date').order('start_time').order('role').order('pitch_id')),
       q(db.from('volunteer_private').select('signup_id,full_name,mobile,email')), q(db.from('matches').select('age_group_id,pitch_id').in('age_group_id', AGIDS))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     const dates = [...new Set(sessions.map((k) => k.split('|')[0]))];
     const who = Object.fromEntries(priv.map((x) => [x.signup_id, x]));
     const hm = (v) => String(v).slice(0, 5), pName = (id) => pitches.find((x) => x.id === id)?.name || '';
+    const pitchLabel = (x) => (x.pitch_id ? pName(x.pitch_id) + (x.pitch_id_2 ? ' and ' + pName(x.pitch_id_2).replace(/^Pitch\s*/i, '') : '') : '');
+    // Which age groups a referee slot covers, and whether any of them is an older one (under 12s and up) where a qualified referee is preferred
+    const OLDER_FROM = 12;
+    const slotAges = (x) => { const sess = hm(x.start_time) < '12:30' ? 'AM' : 'PM', ps = [x.pitch_id, x.pitch_id_2].filter(Boolean);
+      const ids = new Set(matches.filter((m) => ps.includes(m.pitch_id)).map((m) => m.age_group_id));
+      return ags.filter((a) => ids.has(a.id) && a.match_date === x.shift_date && a.session === sess); };
+    const isRef = (x) => /^referee/i.test(x.role);
+    const wantsQualified = (x) => isRef(x) && slotAges(x).some((a) => Number((a.name.match(/U(\d+)/i) || [])[1]) >= OLDER_FROM);
     shifts.sort((x, y) => x.shift_date.localeCompare(y.shift_date) || Number(y.open_signup) - Number(x.open_signup) || x.role.localeCompare(y.role) || pName(x.pitch_id).localeCompare(pName(y.pitch_id), undefined, { numeric: true }) || String(x.start_time).localeCompare(String(y.start_time)));
     const filled = shifts.reduce((n, x) => n + Math.min(x.people.length, x.needed), 0), needed = shifts.reduce((n, x) => n + x.needed, 0);
     const publicUrl = location.origin + location.pathname.replace(/admin\.html$/, '') + '#/volunteer';
-    const person = (x, g) => { const w = who[g.id] || {}; return `<li>${esc(w.full_name || g.display_name)}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
+    const person = (x, g) => { const w = who[g.id] || {}; return `<li>${esc(w.full_name || g.display_name)}${w.mobile ? ` <span class="small">${esc(w.mobile)}</span>` : ''}${w.email ? ` <span class="small">${esc(w.email)}</span>` : ''}${isRef(x) ? (g.qualified ? ' <span class="badge confirmed">Qualified</span>' : wantsQualified(x) ? ' <span class="badge low">Not qualified</span>' : '') : ''} <button type="button" class="link no-print" data-unsign="${g.id}">Remove</button></li>`; };
     const row = (x) => `<tr data-id="${x.id}" class="${x.people.length >= x.needed ? '' : 'short'}">
-        <td><strong>${esc(x.role)}</strong>${x.pitch_id ? '<br><span class="small">' + esc(pName(x.pitch_id)) + '</span>' : ''}${x.notes ? '<br><span class="small">' + esc(x.notes) + '</span>' : ''}</td>
+        <td><strong>${esc(x.role)}</strong>${x.pitch_id ? '<br><span class="small">' + esc(pitchLabel(x)) + '</span>' : ''}${isRef(x) && slotAges(x).length ? '<br><span class="small">' + esc(slotAges(x).map((a) => a.name).join(', ')) + '</span>' : ''}${wantsQualified(x) ? '<br><span class="badge waiting_list">Qualified referees preferred</span>' : ''}${x.notes ? '<br><span class="small">' + esc(x.notes) + '</span>' : ''}</td>
         <td class="nowrap"><input type="time" name="start" value="${hm(x.start_time)}" aria-label="Start"> to <input type="time" name="end" value="${hm(x.end_time)}" aria-label="End"></td>
         <td><input type="number" name="needed" min="1" max="50" value="${x.needed}" style="width:64px" aria-label="Number needed"><br><span class="badge ${x.people.length >= x.needed ? 'confirmed' : 'low'}">${x.people.length} of ${x.needed}</span></td>
         <td><label class="check" style="margin:0"><input type="checkbox" name="open" ${x.open_signup ? 'checked' : ''}> Public sign-up</label></td>
         <td><ul class="vol-people">${x.people.map((g) => person(x, g)).join('') || '<li class="small">Nobody yet</li>'}</ul>
-          <div class="add-person no-print"><input name="pname" placeholder="Name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile"><button type="button" data-act="addp">Add</button></div></td>
+          <div class="add-person no-print"><input name="pname" placeholder="Name" maxlength="80" aria-label="Name to add"><input name="pmobile" placeholder="Mobile (optional)" maxlength="20" aria-label="Mobile">${isRef(x) ? '<label class="check" style="margin:0"><input type="checkbox" name="pqual"> Qualified</label>' : ''}<button type="button" data-act="addp">Add</button></div></td>
         <td class="no-print"><div class="actions"><button class="primary" data-act="save">Save</button><button class="danger" data-act="delete">Delete</button></div></td></tr>`;
     main.innerHTML = `
       <div class="no-print">
       <h1>Volunteers and referees</h1>${notice()}
-      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Volunteers put their own names down on the public page. Slots with public sign-up switched off, such as paid referees, are filled in here by you.</p>
+      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Volunteers put their own names down on the public page. Slots with public sign-up switched off, such as referees, are filled in here by you. Three referees share each pair of pitches and take turns to rest, and the score cards show who has each game. Tick Qualified for paid referees: slots covering under 12s and older are flagged if a referee there is not qualified.</p>
       <div class="ci-stats"><span class="stat"><b>${filled}</b> of ${needed} places filled</span><span class="stat ${needed - filled ? 'bad' : ''}"><b>${needed - filled}</b> still needed</span>
         <span class="stat">Sign-up page: <a href="${esc(publicUrl)}" target="_blank" rel="noopener">${esc(publicUrl.replace(/^https?:\/\//, ''))}</a> <button type="button" class="link" id="vol-copy" style="padding:0;margin:0 0 0 6px">Copy link</button></span>
         <button type="button" class="btn" id="vol-print" ${shifts.length ? '' : 'disabled'}>Print rota</button></div>
       <div class="card"><h3>Quick start for a session</h3>
         <p class="small">Adds the usual slots for one session in one go. You can change the times and numbers afterwards. Slots that already exist are not added twice.</p>
         <div class="toolbar">${sessionPicker('vol-session', sessions)}
-          <button type="button" class="btn" id="vol-std">Add volunteer slots</button><button type="button" class="btn" id="vol-refs">Add a referee slot for each pitch</button></div></div>
+          <button type="button" class="btn" id="vol-std">Add volunteer slots</button><button type="button" class="btn" id="vol-refs">Add referee slots (3 referees per 2 pitches)</button></div></div>
       <form class="card" id="vol-add"><h3>Add one slot</h3>
         <div class="grid-form">
           <div class="field"><label>Job<input name="role" list="vol-roles" required maxlength="60" placeholder="For example, BBQ"></label><datalist id="vol-roles">${ROLES.map((r) => `<option value="${r}"></option>`).join('')}</datalist></div>
@@ -672,6 +680,7 @@
           <div class="field"><label>To<input type="time" name="end" required value="13:00"></label></div>
           <div class="field"><label>People needed<input type="number" name="needed" min="1" max="50" value="2" required></label></div>
           <div class="field"><label>Pitch (referees)<select name="pitch"><option value="">None</option>${pitches.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label></div>
+          <div class="field"><label>Second pitch (referees)<select name="pitch2"><option value="">None</option>${pitches.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></label></div>
           <div class="field" style="grid-column:1/-1"><label>Note shown to volunteers (optional)<input name="notes" maxlength="300" placeholder="For example, bring a hi-vis if you have one"></label></div>
         </div>
         <label class="check"><input type="checkbox" name="open" checked> Volunteers can sign up for this on the public page</label>
@@ -694,11 +703,13 @@
     document.getElementById('vol-refs').addEventListener('click', async () => { try { const { d, x } = sessTimes();
       const agIds = ags.filter((a) => a.match_date === d && a.session === x).map((a) => a.id), used = [...new Set(matches.filter((m) => agIds.includes(m.age_group_id) && m.pitch_id).map((m) => m.pitch_id))];
       const ps = pitches.filter((pt) => !used.length || used.includes(pt.id)), from = hm(x === 'AM' ? s.am_start : s.pm_start), to = x === 'AM' ? '13:00' : '18:30';
-      await addMany(ps.map((pt) => ({ role: 'Referee', shift_date: d, start_time: from, end_time: to, needed: 1, pitch_id: pt.id, open_signup: false })), 'referee slots'); } catch (e) { fail(e); } });
+      // pitches are paired in order (1 and 2, 3 and 4, 5 and 6); three referees share each pair so one is always resting
+      const pairs = []; for (let i = 0; i < ps.length; i += 2) pairs.push(ps.slice(i, i + 2));
+      await addMany(pairs.map((pr) => ({ role: 'Referee', shift_date: d, start_time: from, end_time: to, needed: pr.length === 2 ? 3 : 2, pitch_id: pr[0].id, pitch_id_2: pr[1]?.id || null, open_signup: false })), 'referee slots'); } catch (e) { fail(e); } });
     document.getElementById('vol-add').addEventListener('submit', async (e) => { e.preventDefault(); const fd = new FormData(e.target);
       try { if (fd.get('end') <= fd.get('start')) return alertBox('The finish time needs to be after the start time.');
         await q(db.from('volunteer_shifts').insert({ tournament_id: TID, role: fd.get('role').trim(), shift_date: fd.get('date'), start_time: fd.get('start'), end_time: fd.get('end'), needed: Number(fd.get('needed')),
-          pitch_id: fd.get('pitch') ? Number(fd.get('pitch')) : null, notes: fd.get('notes').trim() || null, open_signup: fd.get('open') === 'on' }));
+          pitch_id: fd.get('pitch') ? Number(fd.get('pitch')) : null, pitch_id_2: fd.get('pitch') && fd.get('pitch2') && fd.get('pitch2') !== fd.get('pitch') ? Number(fd.get('pitch2')) : null, notes: fd.get('notes').trim() || null, open_signup: fd.get('open') === 'on' }));
         flash = 'Slot added.'; await viewVolunteers(); } catch (err) { fail(err); } });
     document.getElementById('vol-copy').addEventListener('click', async (e) => { try { await navigator.clipboard.writeText(publicUrl); e.target.textContent = 'Copied'; } catch (err) { alertBox(publicUrl); } });
     document.getElementById('vol-print').addEventListener('click', () => window.print());
@@ -713,7 +724,7 @@
           await q(db.from('volunteer_shifts').update({ start_time: v('start').value, end_time: v('end').value, needed: Number(v('needed').value), open_signup: v('open').checked }).eq('id', id)); flash = 'Slot saved.'; }
         else if (btn.dataset.act === 'addp') { const nm = tr.querySelector('[name=pname]').value.trim(), mob = tr.querySelector('[name=pmobile]').value.trim();
           if (nm.length < 2) return alertBox('Type the person\'s name first.');
-          const g = await q(db.from('volunteer_signups').insert({ shift_id: id, display_name: shortName(nm) }).select('id').single());
+          const g = await q(db.from('volunteer_signups').insert({ shift_id: id, display_name: shortName(nm), qualified: !!tr.querySelector('[name=pqual]')?.checked }).select('id').single());
           await q(db.from('volunteer_private').insert({ signup_id: g.id, full_name: nm, mobile: mob || null })); flash = `${nm} added.`; }
         await viewVolunteers();
       } catch (err) { fail(err); }
@@ -777,10 +788,15 @@
     const teamName = (id) => teams.find((t) => t.id === id)?.name;
     const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
     // Referee for a game, from the rota: a Referee slot on that pitch covering the kick-off time
-    const refSlots = await q(db.from('volunteer_shifts').select('shift_date,start_time,end_time,pitch_id,people:volunteer_signups(display_name,priv:volunteer_private(full_name))').eq('tournament_id', TID).ilike('role', 'referee%'));
+    const refSlots = await q(db.from('volunteer_shifts').select('shift_date,start_time,end_time,pitch_id,pitch_id_2,people:volunteer_signups(id,display_name,priv:volunteer_private(full_name))').eq('tournament_id', TID).ilike('role', 'referee%'));
+    // Referees on a slot take the games in turn: with three referees on two pitches each one referees two rounds and rests the third
     const refFor = (m) => { if (!m.kickoff) return ''; const hm = timeOf(m.kickoff);
-      const slot = refSlots.find((x) => x.pitch_id === m.pitch_id && x.shift_date === date && String(x.start_time).slice(0, 5) <= hm && hm < String(x.end_time).slice(0, 5) && x.people.length);
-      return slot ? slot.people.map((g) => (Array.isArray(g.priv) ? g.priv[0] : g.priv)?.full_name || g.display_name).join(', ') : ''; };
+      const slot = refSlots.find((x) => [x.pitch_id, x.pitch_id_2].includes(m.pitch_id) && x.shift_date === date && String(x.start_time).slice(0, 5) <= hm && hm < String(x.end_time).slice(0, 5) && x.people.length);
+      if (!slot) return '';
+      const ps = [slot.pitch_id, slot.pitch_id_2].filter(Boolean), people = slot.people.slice().sort((a, b) => a.id - b.id);
+      const rounds = [...new Set(allMatches.filter((x) => agIds.has(x.age_group_id) && ps.includes(x.pitch_id) && x.kickoff).map((x) => x.kickoff))].sort();
+      const g = people[(rounds.indexOf(m.kickoff) * ps.length + ps.indexOf(m.pitch_id)) % people.length];
+      return (Array.isArray(g.priv) ? g.priv[0] : g.priv)?.full_name || g.display_name; };
     const nameCell = (id, ph) => (teamName(id) ? `<span class="sc-name">${esc(teamName(id))}</span>` : `<span class="sc-name sc-write"><small>${esc(ph || 'Team')}</small></span>`);
     const card = (m) => `<div class="scorecard ${m.stage === 'group' ? 'is-group' : 'is-ko'}">
         <div class="sc-top"><img src="crest.png" alt=""><div><strong>Launton Youth FC</strong><br>${esc(dayLabel(date))}, ${sess === 'AM' ? 'morning' : 'afternoon'}</div><div class="sc-ref">${esc(m.match_code || '')}</div></div>
