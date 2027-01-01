@@ -1,0 +1,28 @@
+.wrap.wide { max-width: 1280px; }
+.small-btn { min-height: 36px; padding: 6px 12px; font-size: 0.9rem; }
+.login { max-width: 420px; margin: 40px auto; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 12px 0 16px; }
+.toolbar .field { margin: 0; }
+.toolbar select, .toolbar input { min-height: 40px; }
+.stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0; }
+.stat { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 14px; }
+.stat b { display: block; font-size: 1.2rem; }
+.stat span { font-size: 0.8rem; color: var(--muted); }
+table.admin td, table.admin th { padding: 6px 8px; vertical-align: middle; font-size: 0.9rem; }
+table.admin input:not([type=checkbox]) { min-height: 34px; padding: 4px 8px; margin: 0; width: 90px; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.actions button { font: inherit; font-size: 0.82rem; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--brand); background: #fff; color: var(--brand); cursor: pointer; min-height: 32px; }
+.actions button.primary { background: var(--brand); color: #fff; }
+.actions button.danger { border-color: var(--bad); color: var(--bad); }
+.actions button.danger.armed { background: var(--bad); color: #fff; }
+.badge.pending { background: #fff4e0; color: var(--warn); }
+.badge.confirmed, .badge.paid, .badge.free, .badge.approved { background: #e7f6ed; color: var(--good); }
+.badge.waiting_list { background: #eef1f6; color: var(--muted); }
+.badge.withdrawn, .badge.unpaid, .badge.refunded { background: #fef3f2; color: var(--bad); }
+.notice { background: #e7f6ed; border: 1px solid #b7e1c6; color: var(--good); padding: 10px 14px; border-radius: var(--radius); margin: 10px 0; }
+.grid-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+details.card > summary { cursor: pointer; font-weight: 700; }
+details.card[open] > summary { margin-bottom: 12px; }
+.logo-thumb { max-height: 36px; max-width: 120px; object-fit: contain; }
+.switch { display: flex; gap: 10px; align-items: center; font-weight: 600; }
+.switch input { width: 20px; height: 20px; }

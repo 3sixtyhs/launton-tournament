@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Admin · Launton Youth FC Tournament</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css?v=11">
+<link rel="stylesheet" href="admin.css?v=1">
+</head>
+<body>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="./">
+      <img class="brand-mark" src="crest.png" alt="Launton Football Club crest" width="56" height="56">
+      <span class="brand-text"><strong>Tournament admin</strong><span>Control hub</span></span>
+    </a>
+    <nav aria-label="Admin" id="admin-nav" hidden>
+      <a href="#/entries" data-route="entries">Entries</a>
+      <a href="#/age-groups" data-route="age-groups">Age groups</a>
+      <a href="#/sponsors" data-route="sponsors">Sponsors</a>
+      <a href="#/settings" data-route="settings">Settings</a>
+      <button type="button" class="btn secondary small-btn" id="signout">Sign out</button>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap wide" tabindex="-1"><p class="loading">Loading…</p></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="admin.js?v=1"></script>
+</body>
+</html>
