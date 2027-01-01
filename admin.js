@@ -83,7 +83,7 @@
         <td>${esc(t.age_group?.name)}</td><td><strong>${esc(t.name)}</strong><br><span class="small">${esc(t.club?.name)}</span></td>
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
         <td>${badge(t.status)}</td>
-        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source)}</span>` : ''}</td>
+        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
     };
     main.innerHTML = `
@@ -105,7 +105,7 @@
           <div class="field"><label>Mobile<input name="mobile" maxlength="20"></label></div>
           <div class="field"><label>Payment<select name="pay">
             <option value="unpaid">Not paid yet</option><option value="mollie">Paid through Tournify</option>
-            <option value="manual">Paid by bank transfer or cash</option><option value="free">Free entry (Launton team)</option></select></label></div>
+            <option value="manual">Paid by bank transfer or cash</option><option value="free">Free entry (Launton team)</option><option value="free_other">Free entry (non-Launton team)</option></select></label></div>
           <div class="field"><label>Amount paid (£)<input name="amount" inputmode="decimal" placeholder="${fee ? fee.price_pence / 100 : ''}"></label></div>
         </div><button class="btn" type="submit">Add team</button>
         <p class="small">Teams added here skip the cap check, so you can add one even when the age group is full.</p></form>
@@ -136,9 +136,9 @@
         const clubName = fd.get('club').trim();
         let club = (await q(db.from('clubs').select('id').ilike('name', clubName.replace(/[%_]/g, '\\$&')).limit(1)))[0];
         if (!club) club = await q(db.from('clubs').insert({ name: clubName }).select('id').single());
-        const pay = fd.get('pay');
+        const payChoice = fd.get('pay'), pay = payChoice === 'free_other' ? 'free' : payChoice;
         const team = await q(db.from('teams').insert({ club_id: club.id, age_group_id: Number(fd.get('ag')), name: fd.get('team').trim(),
-          status: pay === 'unpaid' ? 'pending' : 'confirmed', is_host_team: pay === 'free' }).select('id').single());
+          status: pay === 'unpaid' ? 'pending' : 'confirmed', is_host_team: payChoice === 'free' }).select('id').single());
         const amount = fd.get('amount') ? Math.round(parseFloat(fd.get('amount')) * 100) : null;
         await q(db.from('team_private').insert({ team_id: team.id, manager_name: fd.get('manager') || null, email: (fd.get('email') || '').toLowerCase() || null,
           mobile: fd.get('mobile') || null, eligibility_confirmed: true,
@@ -157,7 +157,7 @@
           await q(db.from('teams').update({ status: 'confirmed' }).eq('id', id)); flash = 'Marked as paid and confirmed.';
         } else if (act === 'free') {
           await q(db.from('team_private').upsert({ team_id: id, payment_status: 'free', payment_source: 'free', amount_paid_pence: 0 }));
-          await q(db.from('teams').update({ status: 'confirmed', is_host_team: true }).eq('id', id)); flash = 'Confirmed as a free entry.';
+          await q(db.from('teams').update({ status: 'confirmed' }).eq('id', id)); flash = 'Confirmed as a free entry.';
         } else if (act === 'offer') { await q(db.from('teams').update({ status: 'pending' }).eq('id', id)); flash = 'Place given. The team is now awaiting payment.';
         } else if (act === 'restore') { await q(db.from('teams').update({ status: 'pending' }).eq('id', id)); flash = 'Team restored as awaiting payment.';
         } else if (act === 'withdraw') { await q(db.from('teams').update({ status: 'withdrawn', group_id: null }).eq('id', id)); flash = 'Team withdrawn. Its place is free again.';
