@@ -205,13 +205,14 @@
     const agBlock = (a) => {
       const gs = groups.filter((g) => g.age_group_id === a.id), ts = teams.filter((t) => t.age_group_id === a.id);
       const undrawn = ts.filter((t) => !t.group_id);
-      const teamLi = (t) => `<li>${esc(t.name)} <span class="small">${esc(t.club?.name || '')}</span>
+      const clubOf = (t) => (t.club?.name && t.club.name.trim().toLowerCase() !== t.name.trim().toLowerCase() ? t.club.name : '');
+      const teamLi = (t, i) => `<li><span class="tl-no">${i + 1}</span><span class="tl-name">${esc(t.name)}${clubOf(t) ? `<span class="small">${esc(clubOf(t))}</span>` : ''}</span>
         <select data-move="${t.id}" aria-label="Group for ${esc(t.name)}"><option value="">No group</option>${gs.map((g) => `<option value="${g.id}" ${t.group_id === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></li>`;
       return `<div class="card">
         <div class="ag-head"><h3>${esc(a.name)}</h3><span class="small">${ts.length} confirmed ${ts.length === 1 ? 'team' : 'teams'}</span></div>
         <div class="actions" style="margin:8px 0"><button class="primary" data-draw="${a.id}" ${ts.length < 2 ? 'disabled' : ''}>${ts.some((t) => t.group_id) ? 'Redraw groups' : 'Draw groups'}</button></div>
-        <div class="grid cols-3">${gs.map((g) => `<div><strong>${esc(g.name)}</strong><ul class="team-list">${ts.filter((t) => t.group_id === g.id).map(teamLi).join('') || '<li class="small">Empty</li>'}</ul></div>`).join('')}</div>
-        ${undrawn.length ? `<p class="small" style="margin-top:8px"><strong>Not in a group yet:</strong></p><ul class="team-list">${undrawn.map(teamLi).join('')}</ul>` : ''}
+        <div class="group-panels">${gs.map((g) => { const gt = ts.filter((t) => t.group_id === g.id); return `<div class="group-panel"><div class="group-panel-head"><strong>${esc(g.name)}</strong><span class="small">${gt.length} ${gt.length === 1 ? 'team' : 'teams'}</span></div><ul class="team-list">${gt.map(teamLi).join('') || '<li class="small">Empty</li>'}</ul></div>`; }).join('')}
+        ${undrawn.length ? `<div class="group-panel undrawn"><div class="group-panel-head"><strong>Not in a group yet</strong><span class="small">${undrawn.length}</span></div><ul class="team-list">${undrawn.map(teamLi).join('')}</ul></div>` : ''}</div>
       </div>`;
     };
     const opts = (list, sel, label) => list.map((x) => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc(x[label])}</option>`).join('');
