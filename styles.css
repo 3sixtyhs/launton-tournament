@@ -136,3 +136,5 @@ ul.avail { list-style: none; padding: 0; margin: 8px 0 0; }
 ul.avail li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); margin: 0; }
 ul.avail li:last-child { border-bottom: 0; }
 a.btn { display: inline-block; text-decoration: none; line-height: 24px; }
+
+[hidden] { display: none !important; }
