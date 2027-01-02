@@ -20,21 +20,21 @@ window.LYFC_CONTENT = {
       <p class="small" style="margin-top:10px">When you arrive, register your team at the registration desk so we know you are here, and hand in your list of players.</p></div>
     <h2>Pitch layout</h2>
     <div class="card">
-      <svg viewBox="0 0 1600 900" role="img" aria-label="Aerial photo of the ground. The BBQ and control hub are by the clubhouse in the bottom left corner, with the trophy stage just beyond. Pitches 1 and 2 are nearest the clubhouse, then pitches 4 and 3, with pitches 5 and 6 at the far end." style="width:100%;height:auto;display:block;border-radius:10px">
+      <svg viewBox="0 0 1600 900" role="img" aria-label="Aerial photo of the ground. The BBQ and control hub are by the clubhouse in the bottom left corner, with the trophy stage just beyond. Pitches 1 and 2 are nearest the clubhouse, then pitches 3 and 4, with pitches 5 and 6 at the far end. Odd numbers are on the left, even numbers on the right." style="width:100%;height:auto;display:block;border-radius:10px">
         <image href="pitch-layout.jpg?v=1" x="0" y="0" width="1600" height="900" preserveAspectRatio="xMidYMid slice"/>
         <g font-family="inherit">
-          <circle cx="559" cy="497" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="559" y="514" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">1</text>
-          <circle cx="807" cy="621" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="807" y="638" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">2</text>
-          <circle cx="870" cy="348" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="870" y="365" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">4</text>
-          <circle cx="1118" cy="429" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="1118" y="446" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">3</text>
-          <circle cx="1180" cy="211" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="1180" y="228" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">5</text>
-          <circle cx="1391" cy="267" r="38" fill="#2c3564" stroke="#fff" stroke-width="4"/><text x="1391" y="284" text-anchor="middle" fill="#fff" font-size="48" font-weight="700">6</text>
+          <rect x="471" y="467" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="559" y="511" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 1</text>
+          <rect x="719" y="591" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="807" y="635" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 2</text>
+          <rect x="782" y="318" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="870" y="362" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 3</text>
+          <rect x="1030" y="399" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="1118" y="443" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 4</text>
+          <rect x="1092" y="181" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="1180" y="225" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 5</text>
+          <rect x="1303" y="237" width="176" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="1391" y="281" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Pitch 6</text>
           <rect x="40" y="705" width="120" height="60" rx="14" fill="#f7ec61" stroke="#fff" stroke-width="3"/><text x="100" y="749" text-anchor="middle" fill="#1f2650" font-size="38" font-weight="700">BBQ</text>
           <rect x="125" y="812" width="250" height="60" rx="14" fill="#2c3564" stroke="#fff" stroke-width="3"/><text x="250" y="856" text-anchor="middle" fill="#fff" font-size="38" font-weight="700">Control hub</text>
           <rect x="405" y="828" width="230" height="60" rx="14" fill="#f7ec61" stroke="#fff" stroke-width="3"/><text x="520" y="872" text-anchor="middle" fill="#1f2650" font-size="38" font-weight="700">Trophies ↓</text>
         </g>
       </svg>
-      <p class="small" style="margin-top:8px">The numbers are the pitch numbers. The control hub is next to the yellow BBQ gazebo by the clubhouse, and the trophy stage is just beyond it, off the bottom of the photo. Each pitch is 40 m by 30 m.</p>
+      <p class="small" style="margin-top:8px">Looking from the clubhouse, odd-numbered pitches are on the left and even-numbered pitches on the right. The control hub is next to the yellow BBQ gazebo by the clubhouse, and the trophy stage is just beyond it, off the bottom of the photo. Each pitch is 40 m by 30 m.</p>
     </div>
     <h2>What's at the tournament</h2>
     <div class="card">
