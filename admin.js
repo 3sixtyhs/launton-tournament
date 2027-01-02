@@ -1183,6 +1183,7 @@
   // ---------- Settings ----------
   async function viewSettings() {
     const s = await q(db.from('tournaments').select('*').eq('id', TID).single());
+    const privateSettings = await q(db.from('tournament_private').select('refund_email').eq('tournament_id', TID).maybeSingle());
     const num = (name, label) => `<div class="field"><label>${label}<input type="number" min="0" max="120" name="${name}" value="${esc(s[name])}"></label></div>`;
     main.innerHTML = `
       <h1>Settings</h1>${notice()}
@@ -1206,12 +1207,14 @@
         <div class="grid-form">${num('points_win', 'Win')}${num('points_score_draw', 'Scoring draw')}${num('points_draw', 'Goalless draw')}</div>
         <h3>Sponsorship</h3>
         <div class="field"><label>Sponsor form link<input name="sponsor_form_url" type="url" value="${esc(s.sponsor_form_url || '')}"></label></div>
-        <div class="field"><label>Refunds are paid by (email)<input name="refund_email" type="email" value="${esc(s.refund_email || '')}" placeholder="The person who makes refund bank transfers"></label></div>
+        <div class="field"><label>Refunds are paid by (email)<input name="refund_email" type="email" value="${esc(privateSettings?.refund_email || '')}" placeholder="The person who makes refund bank transfers"></label></div>
         <button class="btn" type="submit">Save settings</button>
       </form>`;
     document.getElementById('set').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target), patch = { refund_email: (fd.get('refund_email') || '').trim() || null, name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
+      const fd = new FormData(e.target);
+      await q(db.from('tournament_private').upsert({ tournament_id: TID, refund_email: (fd.get('refund_email') || '').trim() || null }));
+      const patch = { name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
       ['group_match_mins', 'knockout_match_mins', 'gap_mins', 'gap_before_semis_mins', 'gap_before_finals_mins', 'points_win', 'points_score_draw', 'points_draw'].forEach((k) => { patch[k] = Number(fd.get(k)); });
       try { await q(db.from('tournaments').update(patch).eq('id', TID)); flash = 'Settings saved.'; await viewSettings(); } catch (err) { fail(err); }
     });

@@ -1,5 +1,4 @@
 -- 021: a manager can withdraw a team from their entry page. The refund follows the published refund policy.
-alter table public.tournaments add column if not exists refund_email text;
 -- the address of the person who pays refunds is set in the admin Settings page, not here
 alter table public.team_private add column if not exists withdrawn_at timestamptz;
 alter table public.team_private add column if not exists withdraw_reason text;
@@ -13,7 +12,7 @@ returns jsonb language plpgsql stable security definer set search_path = '' as $
 declare r record; v_pct int := 0; v_paid int := 0; v_refund int := 0; v_fee int := 100;
 begin
   select t.id, t.name, t.status, t.group_id, a.name as age_group, a.match_date, a.session, p.manager_name, p.email, p.mobile, p.payment_status, p.payment_source, p.amount_paid_pence, p.paid_at,
-         p.stripe_payment_intent, y.id as tournament_id, y.name as tournament, y.refund_full_until, y.refund_half_until, y.refund_email
+         p.stripe_payment_intent, y.id as tournament_id, y.name as tournament, y.refund_full_until, y.refund_half_until
     into r
     from public.team_private p join public.teams t on t.id = p.team_id join public.age_groups a on a.id = t.age_group_id join public.tournaments y on y.id = a.tournament_id
    where p.entry_token = p_token and t.id = p_team_id;
@@ -47,10 +46,10 @@ begin
    returning manager_name, email, mobile, payment_source, paid_at, stripe_payment_intent, withdraw_reason into r;
   return v || jsonb_build_object('manager_name', r.manager_name, 'email', r.email, 'mobile', r.mobile, 'payment_source', r.payment_source, 'paid_at', r.paid_at,
     'stripe_payment_intent', r.stripe_payment_intent, 'reason', r.withdraw_reason,
-    'refund_email', (select refund_email from public.tournaments where id = (v->>'tournament_id')::bigint));
+    'refund_email', null);  -- replaced in 022, which keeps the address in a private table
 end $$;
 revoke all on function public.withdrawal_terms(uuid, bigint) from public;
 revoke all on function public.withdraw_team(uuid, bigint, text) from public, anon, authenticated;
 grant execute on function public.withdrawal_terms(uuid, bigint) to anon, authenticated;
 grant execute on function public.withdraw_team(uuid, bigint, text) to service_role;
-select year, refund_full_until, refund_half_until, refund_email from public.tournaments order by year;
+select year, refund_full_until, refund_half_until from public.tournaments order by year;
