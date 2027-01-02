@@ -2,7 +2,9 @@
 // Secrets needed (Supabase > Edge Functions > Secrets): STRIPE_SECRET_KEY. Optional: SITE_URL.
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const SITE = (Deno.env.get('SITE_URL') ?? 'https://3sixtyhs.github.io/launton-tournament/').replace(/\/?$/, '/');
+// Where to send people back to after paying: the address they came from if it is one of ours, otherwise the main one
+const SITES: Record<string, string> = { 'https://tournament.launtonfc.co.uk': 'https://tournament.launtonfc.co.uk/', 'https://3sixtyhs.github.io': 'https://3sixtyhs.github.io/launton-tournament/' };
+const DEFAULT_SITE = (Deno.env.get('SITE_URL') ?? 'https://tournament.launtonfc.co.uk/').replace(/\/?$/, '/');
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
@@ -17,6 +19,7 @@ function serverKey(): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
+  const SITE = SITES[req.headers.get('origin') ?? ''] ?? DEFAULT_SITE;
   const key = Deno.env.get('STRIPE_SECRET_KEY');
   if (!key) return reply({ error: 'Card payment is not set up yet.' }, 503);
   let token = '';
