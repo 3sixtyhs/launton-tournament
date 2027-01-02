@@ -169,7 +169,7 @@ window.LYFC_CONTENT = {
     <div class="card table-scroll"><table>
       <thead><tr><th>What</th><th>Why</th><th>How long we keep it</th></tr></thead>
       <tbody>
-        <tr><td><strong>Team entries:</strong> club and team name, the manager's name, email and mobile</td><td>To run your entry, send confirmations and tournament information, and contact you on the day</td><td>Until 31 December in the year of the tournament. Team names and results stay on the site as a record</td></tr>
+        <tr><td><strong>Team entries:</strong> club and team name, the manager's name, email and mobile</td><td>To run your entry, send confirmations and tournament information, and contact you on the day</td><td>Until after the following year's tournament, so we can invite you to enter again. Team names and results stay on the site as a record</td></tr>
         <tr><td><strong>Team sheets:</strong> each player's name, FAN number and date of birth</td><td>To check players are registered and eligible for their age group</td><td>Deleted within 14 days of the end of the tournament</td></tr>
         <tr><td><strong>Payments:</strong> what was paid and when. We never see or store card numbers</td><td>To confirm your place and deal with refunds</td><td>Kept with the club's accounts for 6 years</td></tr>
         <tr><td><strong>Sponsors:</strong> business name, contact name, email, phone and logo</td><td>To arrange the sponsorship and send an invoice</td><td>Kept with the club's accounts for 6 years. Your name and logo are shown publicly, as agreed</td></tr>
@@ -182,7 +182,7 @@ window.LYFC_CONTENT = {
         <li>Only the tournament organisers can see contact details, team sheets, payments and reports.</li>
         <li>The public site shows team and club names, fixtures, scores, tables and sponsors. It never shows players' names or anyone's contact details.</li>
         <li>Your private entry link opens your own entry and team sheet. Anyone you share it with can see and change them, so only share it with people who need it.</li>
-        <li>We do not sell details or use them for marketing.</li>
+        <li>We do not sell details or pass them to anyone for marketing. We may email team managers about next year's tournament. Tell us at any time if you would rather we did not.</li>
       </ul>
     </div>
     <h2>The companies that help us run the site</h2>

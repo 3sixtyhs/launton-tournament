@@ -157,7 +157,23 @@ Deno.serve(async (req) => {
           `If you would still like to play, you can enter again: ${SITE}#/enter`, '', 'Launton Youth FC'].join('\n') }]);
       if (out.sent) { sent++; await db.from('team_private').update({ lapsed_email_sent_at: new Date().toISOString() }).eq('team_id', r.team_id); notes.push(`Offer not taken up: ${(r as any).team.name}, ${a.name}`); }
     }
+    // tell the old address when an entry's email address has been changed
+    const { data: changed } = await db.from('team_private').select('team_id, entry_token, previous_email, email, team:teams(name)').eq('email_notice_due', true).limit(25);
+    const seen = new Set<string>();
+    for (const r of changed ?? []) {
+      if (r.previous_email && !seen.has(r.entry_token + r.previous_email)) {
+        seen.add(r.entry_token + r.previous_email);
+        const at = String(r.email ?? '').indexOf('@'), masked = String(r.email ?? '').slice(0, 1) + '***' + String(r.email ?? '').slice(at);
+        await send([{ to: String(r.previous_email), subject: 'The email address on your Launton tournament entry was changed',
+          html: layout('Your entry\'s email address was changed', `<p>The contact email for your Launton Youth FC tournament entry (${esc((r as any).team?.name ?? 'your team')}) has been changed to ${esc(masked)}, using your private entry link.</p>
+            <p>If that was you, there is nothing to do. <strong>If it was not you, reply to this email straight away</strong> and we will put it right. For security, the team cannot be withdrawn online for 24 hours after a change like this.</p><p>Launton Youth FC</p>`, FOOT),
+          text: [`The contact email for your Launton Youth FC tournament entry (${(r as any).team?.name ?? 'your team'}) has been changed to ${masked}, using your private entry link.`, '', 'If that was you, there is nothing to do. If it was not you, reply to this email straight away.', '', 'Launton Youth FC'].join('\n') }]);
+      }
+      await db.from('team_private').update({ email_notice_due: false }).eq('team_id', r.team_id);
+    }
     // one short note to the committee when something happened
+    if (Number((res as any)?.places_taken_over ?? 0) > 0) notes.push(`${(res as any).places_taken_over} late ${(res as any).places_taken_over === 1 ? 'team has' : 'teams have'} taken over a withdrawn team's place and fixtures`);
+    if (Number((res as any)?.walkovers ?? 0) > 0) notes.push(`${(res as any).walkovers} ${(res as any).walkovers === 1 ? 'game' : 'games'} against a withdrawn team changed to 1-0 walkovers`);
     if (notes.length) await send([{ to: REPLY_TO, subject: `Waiting list: ${notes.length} ${notes.length === 1 ? 'update' : 'updates'}`,
       html: layout('Waiting list update', `<p>The website has worked through the waiting list.</p>${list(notes.map((n) => esc(n)))}<p>Teams offered a place have 24 hours to pay. If they do not, the place passes to the next team automatically.</p>`, FOOT),
       text: ['The website has worked through the waiting list.', '', ...notes.map((n) => '- ' + n)].join('\n') }]);
@@ -198,10 +214,58 @@ Deno.serve(async (req) => {
     return reply({ sent: out.sent, failed: out.failed });
   }
 
+  // ---- "Email me my entry link": always gives the same answer, so nobody can use it to find out who has entered
+  if (body.action === 'find_entry') {
+    const email = String(body.email ?? '').trim().toLowerCase();
+    const done = reply({ ok: true });
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) return done;
+    const mark = 'link:' + Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('lyfc:' + email)))).slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+    const since = new Date(Date.now() - 15 * 60000).toISOString(), hour = new Date(Date.now() - 3600000).toISOString();
+    const [{ count: mine }, { count: all }] = await Promise.all([
+      db.from('email_log').select('id', { count: 'exact', head: true }).eq('kind', 'link').eq('audience', mark).gte('created_at', since),
+      db.from('email_log').select('id', { count: 'exact', head: true }).eq('kind', 'link').gte('created_at', hour)]);
+    if ((mine ?? 0) >= 1 || (all ?? 0) >= 40) return done;   // one email per address every 15 minutes, 40 an hour in all
+    const { data: rows } = await db.from('team_private').select('entry_token, manager_name, team:teams(name, status, deleted_at, age_group:age_groups(name, tournament_id, tournament:tournaments(name, archived)))').eq('email', email).not('entry_token', 'is', null);
+    const live = (rows ?? []).filter((r: any) => r.team && !r.team.deleted_at && r.team.age_group?.tournament && !r.team.age_group.tournament.archived);
+    if (!live.length) return done;
+    const byToken: Record<string, any[]> = {}; live.forEach((r: any) => (byToken[r.entry_token] ||= []).push(r));
+    const blocks = Object.entries(byToken).map(([tok, rs]) => ({ link: `${SITE}?entry=${tok}#/entry`, teams: rs.map((r: any) => `${r.team.name}, ${r.team.age_group.name}`) }));
+    const out = await send([{ to: email, subject: 'Your Launton tournament entry link',
+      html: layout('Your entry link', `<p>Hi ${esc(firstName(live[0].manager_name ?? ''))},</p><p>You asked for the link to your Launton Youth FC tournament entry.</p>
+        ${blocks.map((b) => `${list(b.teams.map((t) => esc(t)))}${button(b.link, 'Open my entry')}`).join('')}
+        <p>This link is private to you. Anyone who has it can see and change your entry, so only share it with people who need it.</p>
+        <p>If you did not ask for this, you can ignore this email.</p><p>Launton Youth FC</p>`, FOOT),
+      text: ['You asked for the link to your Launton Youth FC tournament entry.', '', ...blocks.flatMap((b) => [...b.teams.map((t) => '- ' + t), b.link, '']), 'This link is private to you. If you did not ask for this, you can ignore this email.', '', 'Launton Youth FC'].join('\n') }]);
+    await db.from('email_log').insert({ tournament_id: Number(live[0].team.age_group.tournament_id), kind: 'link', subject: 'Entry link requested', audience: mark, recipients: out.sent, failed: out.failed, sent_by: 'website' });
+    return done;
+  }
+
+  // ---- Step 1 of withdrawing: email the manager a link to confirm. Nothing is withdrawn until they open it.
+  if (body.action === 'withdraw_request') {
+    if (!UUID.test(String(body.token ?? '')) || !Number.isInteger(Number(body.team_id))) return reply({ error: 'Entry not found.' }, 400);
+    const { data: w, error } = await db.rpc('request_withdrawal', { p_token: body.token, p_team_id: Number(body.team_id), p_reason: String(body.reason ?? '') });
+    if (error) return reply({ error: error.code === 'P0001' ? error.message : 'Sorry, that did not work. Please email the committee.' }, 400);
+    const refund = Number(w.refund_pence ?? 0), paid = Number(w.paid_pence ?? 0);
+    const link = `${SITE}?entry=${body.token}&withdraw=${Number(body.team_id)}&code=${w.code}#/entry`;
+    const money2 = paid === 0 ? 'Nothing has been paid for this team, so there is no refund.' : refund ? `Your refund will be ${money(refund)}${w.by_card ? ', sent back to the card you paid with' : ''}.` : 'Under the refund policy no refund is due.';
+    const out = await send([{ to: String(w.email), subject: `Confirm: withdraw ${w.team} from the Launton tournament`,
+      html: layout('Confirm your withdrawal', `<p>Hi ${esc(firstName(w.manager_name ?? ''))},</p>
+        <p>Someone using your entry link has asked to withdraw <strong>${esc(w.team)}</strong> (${esc(w.age_group)}) from the ${esc(w.tournament)}.</p>
+        <p><strong>Nothing has been withdrawn yet.</strong> To go ahead, press the button within 2 hours. ${esc(money2)}</p>
+        ${button(link, 'Yes, withdraw this team')}
+        <p>If you did not ask for this, do nothing and your team keeps its place. Please let us know by replying to this email.</p><p>Launton Youth FC</p>`, FOOT),
+      text: [`Hi ${firstName(w.manager_name ?? '')},`, '', `Someone using your entry link has asked to withdraw ${w.team} (${w.age_group}) from the ${w.tournament}.`, '',
+        `Nothing has been withdrawn yet. To go ahead, open this link within 2 hours: ${link}`, money2, '', 'If you did not ask for this, do nothing and your team keeps its place.', '', 'Launton Youth FC'].join('\n') }]);
+    if (!out.sent) return reply({ error: 'We could not send the confirmation email. Please try again, or email the committee.' }, 502);
+    const at = String(w.email).indexOf('@'), masked = String(w.email).slice(0, 1) + '***' + String(w.email).slice(at);
+    return reply({ sent: true, to: masked });
+  }
+
   // ---- A manager withdraws a team: the team is removed, then the committee, the treasurer and the manager are told
   if (body.action === 'withdraw') {
     if (!UUID.test(String(body.token ?? '')) || !Number.isInteger(Number(body.team_id))) return reply({ error: 'Entry not found.' }, 400);
-    const { data: w, error } = await db.rpc('withdraw_team', { p_token: body.token, p_team_id: Number(body.team_id), p_reason: String(body.reason ?? '') });
+    if (!UUID.test(String(body.code ?? ''))) return reply({ error: 'That confirmation link is not valid. Please ask to withdraw again from your entry page.' }, 400);
+    const { data: w, error } = await db.rpc('withdraw_team_confirmed', { p_token: body.token, p_team_id: Number(body.team_id), p_code: body.code });
     if (error) return reply({ error: error.code === 'P0001' ? error.message : 'Sorry, the team could not be withdrawn. Please email the committee.' }, 400);
     const refund = Number(w.refund_pence ?? 0), paid = Number(w.paid_pence ?? 0), pct = Number(w.percent ?? 0);
     // A card payment is refunded to the same card through Stripe. Anything else (or a refund Stripe turns down) is passed to the treasurer instead.

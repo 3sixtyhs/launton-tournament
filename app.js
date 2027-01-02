@@ -326,6 +326,7 @@
         <p class="error" id="err" hidden role="alert"></p>
         <button type="submit" class="btn" id="go">Enter and pay</button>
         <p class="small" style="margin:8px 0 0">Next you pay by card on Stripe\'s secure page. A place is only yours once it is paid for. Waiting list teams pay nothing now. How we use your details: <a href="#/privacy" target="_blank" rel="noopener">privacy notice</a>.</p>
+        <p class="small">Already entered? <a href="#/find">Get your entry link by email</a>.</p>
         <p class="small">We use your details only to run the tournament and contact you about your entry.</p>
       </form>`;
     const form = document.getElementById('enter'), rows = document.getElementById('teams'), err = document.getElementById('err');
@@ -398,7 +399,7 @@
   }
   async function viewEntry(justEntered) {
     const q = new URLSearchParams(location.search), token = q.get('entry') || store.get('lyfc-entry'), backFromStripe = q.get('paid') === '1';
-    const bad = () => { main.innerHTML = '<h1>My entry</h1><div class="card"><p>We could not find that entry. Use the link from your confirmation, or email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p></div>'; };
+    const bad = () => { main.innerHTML = '<h1>My entry</h1><div class="card"><p>We could not find that entry. Use the link from your entry email, or <a href="#/find">have your entry link emailed to you</a>.</p></div>'; };
     if (!/^[0-9a-f-]{36}$/i.test(token || '')) return bad();
     const { data: e, error } = await db.rpc('get_entry', { p_token: token });
     if (!error && !e && store.get('lyfc-entry') === token) { store.set('lyfc-entry', null);
@@ -411,6 +412,9 @@
     const sheets = (sheetData || []).filter((x) => x.status === 'pending' || x.status === 'confirmed');
     const openSheet = viewEntry.openSheet || null;
     // withdrawing: the terms come from the server, worked out from the refund policy
+    const wdCode = /^[0-9a-f-]{36}$/i.test(q.get('code') || '') && /^\d+$/.test(q.get('withdraw') || '') ? q.get('code') : null;
+    if (wdCode && !viewEntry.codeUsed) viewEntry.withdraw = Number(q.get('withdraw'));
+    const confirmMode = !!wdCode && !viewEntry.codeUsed && viewEntry.withdraw === Number(q.get('withdraw'));
     const wd = viewEntry.withdraw || null;
     const wdTerms = wd ? (await db.rpc('withdrawal_terms', { p_token: token, p_team_id: wd })).data : null;
     const ukDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
@@ -452,18 +456,19 @@
       ${waitingForStripe ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>' : ''}
       <div class="card"><table><thead><tr><th>Team</th><th>Age group</th><th>When</th><th>Status</th></tr></thead>
         <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong>${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link plain-link" data-rename="${t.team_id}" data-name="${esc(t.name)}">Rename</button>` : ''}</td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link" data-withdraw="${t.team_id}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${viewEntry.confirmSent ? `<p class="notice" role="status"><strong>Check your email.</strong> We have sent a link to ${esc(viewEntry.confirmSent)}. Open it within 2 hours to finish withdrawing. Nothing has been withdrawn yet.</p>` : ''}
       ${viewEntry.withdrawn ? `<p class="notice" role="status"><strong>${esc(viewEntry.withdrawn.team)} has been withdrawn.</strong> ${viewEntry.withdrawn.refund ? (viewEntry.withdrawn.card ? `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} has been sent back to the card you paid with. It usually shows within 5 to 10 working days.` : `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.`) : 'There is no refund to pay.'} We have emailed you a confirmation.</p>` : ''}
       ${wdTerms ? (wdTerms.can_withdraw ? `<form class="card withdraw-card" id="withdraw-form" novalidate>
-          <h3>Withdraw ${esc(wdTerms.team)} from the tournament?</h3>
-          <p>This gives up your place in ${esc(wdTerms.age_group)} and cannot be undone from this page. The organisers are told straight away.</p>
+          <h3>${confirmMode ? 'Confirm: withdraw' : 'Withdraw'} ${esc(wdTerms.team)} from the tournament?</h3>
+          <p>This gives up your place in ${esc(wdTerms.age_group)} and cannot be undone from this page. ${confirmMode ? 'Press the button below to finish. The organisers are told straight away.' : 'To keep your entry safe, we email a link to the address on your entry, and the team is only withdrawn when that link is opened.'}</p>
           <p><strong>${wdTerms.paid_pence === 0 ? 'Nothing has been paid for this team, so there is no refund.'
             : wdTerms.refund_pence > 0 ? `Refund: ${esc(fmtMoney(wdTerms.refund_pence))}.</strong> That is ${wdTerms.percent === 100 ? 'the full' : 'half of the'} ${esc(fmtMoney(wdTerms.paid_pence))} you paid, less the £1 transaction fee. ${wdTerms.by_card ? 'It goes back to the card you paid with straight away, and usually shows on your statement within 5 to 10 working days.' : 'It is paid by bank transfer within 14 business days, and our treasurer will contact you for your bank details.'}<strong>`
             : `No refund is due.</strong> Under the refund policy the refund period for this tournament has ended.<strong>`}</strong></p>
           <p class="small">See the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a> for the dates.</p>
-          <div class="field"><label>Reason (optional)<textarea name="reason" rows="2" maxlength="500"></textarea></label></div>
-          <label class="check"><input type="checkbox" name="sure"> Yes, withdraw ${esc(wdTerms.team)}</label>
+          ${confirmMode ? '' : `<div class="field"><label>Reason (optional)<textarea name="reason" rows="2" maxlength="500"></textarea></label></div>
+          <label class="check"><input type="checkbox" name="sure"> Yes, I want to withdraw ${esc(wdTerms.team)}</label>`}
           <p class="error" hidden role="alert"></p>
-          <div class="share-row"><button type="submit" class="btn danger-btn">Withdraw team</button><button type="button" class="btn secondary" data-withdraw-cancel>Keep my place</button></div>
+          <div class="share-row"><button type="submit" class="btn danger-btn">${confirmMode ? 'Yes, withdraw this team' : 'Email me a link to confirm'}</button><button type="button" class="btn secondary" data-withdraw-cancel>Keep my place</button></div>
         </form>` : `<div class="card withdraw-card"><p>${esc(wdTerms.why || 'This team cannot be withdrawn here.')}</p><button type="button" class="btn secondary" data-withdraw-cancel>Close</button></div>`) : ''}
       ${unpaid.length && !waitingForStripe ? `<div class="card pay-card"><h3>Amount due: ${esc(fmtMoney(e.total_due_pence))}</h3>
           <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. ${e.is_offer ? '<strong>A place has come up from the waiting list.</strong> ' : ''}<strong>Your ${unpaid.length === 1 ? 'place is' : 'places are'} not confirmed until you pay.</strong> ${payBy && e.is_offer ? `The offer is open until ${esc(payBy)}. After that the place goes to the next team on the waiting list.` : payBy ? `${unpaid.length === 1 ? 'It is' : 'They are'} reserved for you until ${esc(payBy)}. After that ${unpaid.length === 1 ? 'it is' : 'they are'} released and you would need to enter again.` : ''}</p>
@@ -487,12 +492,12 @@
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
     const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
-    viewEntry.sheetSaved = false; viewEntry.withdrawn = null; viewEntry.detailsSaved = false;
+    viewEntry.sheetSaved = false; viewEntry.withdrawn = null; viewEntry.detailsSaved = false; viewEntry.confirmSent = null;
     main.onclick = (ev) => {
       const open = ev.target.closest('[data-sheet]'), cancel = ev.target.closest('[data-sheet-cancel]');
       const wdOpen = ev.target.closest('[data-withdraw]'), wdCancel = ev.target.closest('[data-withdraw-cancel]');
       if (wdOpen) { viewEntry.withdraw = Number(wdOpen.dataset.withdraw); viewEntry().then(() => main.querySelector('.withdraw-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
-      if (wdCancel) { viewEntry.withdraw = null; viewEntry(); }
+      if (wdCancel) { viewEntry.withdraw = null; if (wdCode) { viewEntry.codeUsed = true; history.replaceState(null, '', location.pathname + '?entry=' + token + '#/entry'); } viewEntry(); }
       if (ev.target.closest('[data-details-open]')) { viewEntry.editing = true; viewEntry().then(() => document.getElementById('details-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
       if (ev.target.closest('[data-details-cancel]')) { viewEntry.editing = false; viewEntry(); }
       const rn = ev.target.closest('[data-rename]');
@@ -527,13 +532,25 @@
       if (wf) {
         ev.preventDefault();
         const werr = wf.querySelector('.error'), wbtn = wf.querySelector('button[type=submit]'); werr.hidden = true;
-        if (!wf.querySelector('[name=sure]').checked) { werr.textContent = 'Please tick the box to confirm you want to withdraw.'; werr.hidden = false; return; }
+        const call = async (payload) => { try { const res = await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify(payload) });
+          return { ok: res.ok, out: await res.json().catch(() => ({})) }; } catch (x) { return { ok: false, out: {} }; } };
+        if (!confirmMode) {
+          // step 1: ask for the confirmation email
+          if (!wf.querySelector('[name=sure]').checked) { werr.textContent = 'Please tick the box to say you want to withdraw.'; werr.hidden = false; return; }
+          wbtn.disabled = true; wbtn.textContent = 'Sending…';
+          const r1 = await call({ action: 'withdraw_request', token, team_id: viewEntry.withdraw, reason: wf.querySelector('[name=reason]').value });
+          if (!r1.ok || !r1.out.sent) { werr.textContent = r1.out.error || 'Sorry, that did not work. Please email committee@launtonfc.co.uk.'; werr.hidden = false; wbtn.disabled = false; wbtn.textContent = 'Email me a link to confirm'; return; }
+          viewEntry.withdraw = null; viewEntry.confirmSent = r1.out.to || 'the address on your entry'; await viewEntry();
+          main.querySelector('.notice')?.scrollIntoView({ block: 'center' });
+          return;
+        }
+        // step 2: arrived from the emailed link
         wbtn.disabled = true; wbtn.textContent = 'Withdrawing…';
         let out = {}; let okRes = false;
-        try { const res = await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'withdraw', token, team_id: viewEntry.withdraw, reason: wf.querySelector('[name=reason]').value }) });
+        try { const res = await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'withdraw', token, team_id: viewEntry.withdraw, code: wdCode }) });
           out = await res.json().catch(() => ({})); okRes = res.ok && out.withdrawn; } catch (x) { /* handled below */ }
-        if (!okRes) { werr.textContent = out.error || 'Sorry, that did not work. Please email committee@launtonfc.co.uk.'; werr.hidden = false; wbtn.disabled = false; wbtn.textContent = 'Withdraw team'; return; }
-        delete cache.teams;
+        if (!okRes) { werr.textContent = out.error || 'Sorry, that did not work. Please email committee@launtonfc.co.uk.'; werr.hidden = false; wbtn.disabled = false; wbtn.textContent = 'Yes, withdraw this team'; return; }
+        delete cache.teams; viewEntry.codeUsed = true; history.replaceState(null, '', location.pathname + '?entry=' + token + '#/entry');
         const done = { team: wdTerms.team, refund: out.refund_pence, card: !!out.refunded_to_card };
         viewEntry.withdraw = null; viewEntry.withdrawn = done; await viewEntry();
         main.querySelector('.notice')?.scrollIntoView({ block: 'center' });
@@ -899,9 +916,28 @@
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
   async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
   async function viewPrivacy() { main.innerHTML = window.LYFC_CONTENT.privacy; }
+  // "Email me my entry link": for a manager who has lost the email with their private link
+  async function viewFind() {
+    main.innerHTML = `<h1>Find my entry</h1>
+      <p class="lede">Lost the link to your entry? Enter the email address you used and we will send it to you again.</p>
+      <form class="card form" id="find-form" novalidate>
+        <div class="field"><label>Email address<input name="email" type="email" required maxlength="120" autocomplete="email"></label></div>
+        <p class="error" hidden role="alert"></p>
+        <button type="submit" class="btn">Email me my link</button>
+      </form>
+      <p class="small">If you no longer have that email address, email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
+    main.onsubmit = async (ev) => {
+      const f = ev.target.closest('#find-form'); if (!f) return;
+      ev.preventDefault();
+      if (!f.checkValidity()) { f.reportValidity(); return; }
+      const btn = f.querySelector('button'); btn.disabled = true; btn.textContent = 'Sending…';
+      try { await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'find_entry', email: f.email.value }) }); } catch (x) { /* same message either way */ }
+      main.innerHTML = '<h1>Find my entry</h1><div class="card"><p><strong>Thank you.</strong> If there is an entry under that email address, we have sent the link to it. It should arrive within a few minutes, so please check your junk folder too.</p><p class="small">For security we send one email every 15 minutes, and we do not say here whether an address has an entry.</p></div>';
+    };
+  }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], entry: ['enter', () => viewEntry()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds], privacy: ['privacy', viewPrivacy] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], entry: ['enter', () => viewEntry()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds], privacy: ['privacy', viewPrivacy], find: ['enter', viewFind] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];

@@ -79,12 +79,15 @@
     ]);
     const playerRows = await q(db.from('team_players').select('team_id'));
     const squad = {}; playerRows.forEach((r) => { squad[r.team_id] = (squad[r.team_id] || 0) + 1; });
+    // teams in the bin are kept out of every count and list, except the bin itself
+    const binned = teams.filter((t) => t.deleted_at); { const live = teams.filter((t) => !t.deleted_at); teams.length = 0; teams.push(...live); }
+    const inBin = entryFilter.status === 'bin';
     const needsSheet = (t) => ['pending', 'confirmed'].includes(t.status) && !squad[t.id];
     const today = new Date().toISOString().slice(0, 10);
     const fee = fees.find((f) => f.valid_until >= today) || fees[fees.length - 1];
     const count = (fn) => teams.filter(fn).length;
     const paidTotal = teams.reduce((n, t) => n + (t.team_private?.payment_status === 'paid' ? (t.team_private.amount_paid_pence || 0) : 0), 0);
-    const list = teams.filter((t) => (!entryFilter.ag || String(t.age_group_id) === entryFilter.ag) && (!entryFilter.status || (entryFilter.status === 'nosheet' ? needsSheet(t) : t.status === entryFilter.status)))
+    const list = (inBin ? binned : teams).filter((t) => (!entryFilter.ag || String(t.age_group_id) === entryFilter.ag) && (inBin || !entryFilter.status || (entryFilter.status === 'nosheet' ? needsSheet(t) : t.status === entryFilter.status)))
       .sort((a, b) => (a.age_group?.sort_order ?? 0) - (b.age_group?.sort_order ?? 0) || a.name.localeCompare(b.name));
     const row = (t) => {
       const p = t.team_private || {};
@@ -97,10 +100,11 @@
       if (t.status !== 'withdrawn') acts.push(`<button class="danger" data-act="withdraw" data-id="${t.id}">Withdraw</button>`);
       if (p.entry_token) acts.push(`<button data-act="copylink" data-id="${t.id}" data-link="https://tournament.launtonfc.co.uk/?entry=${esc(p.entry_token)}#/entry">Copy entry link</button>`);
       acts.push(`<button class="danger" data-act="delete" data-id="${t.id}">Delete</button>`);
+      if (t.deleted_at) { acts.length = 0; acts.push(`<button class="primary" data-act="unbin" data-id="${t.id}">Restore</button>`, `<button class="danger" data-act="purge" data-id="${t.id}">Delete for good</button>`); }
       return `<tr>
         <td>${esc(t.age_group?.name)}</td><td><strong>${esc(t.name)}</strong><br><span class="small">${esc(t.club?.name)}</span></td>
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
-        <td>${badge(t.status)}</td>
+        <td>${t.deleted_at ? `<span class="badge withdrawn">In the bin</span><br><span class="small">Deleted ${esc(dayLabel(londonDate(new Date(t.deleted_at))))}. Removed for good after 30 days</span>` : badge(t.status)}${!t.deleted_at && t.status === 'withdrawn' && t.group_id ? '<br><span class="badge low">Still in the fixtures</span><br><span class="small">A late team takes over its games, or they become 1-0 walkovers on the day</span>' : ''}</td>
         <td>${squad[t.id] ? `<span class="badge confirmed">${squad[t.id]} ${squad[t.id] === 1 ? 'player' : 'players'}</span>` : needsSheet(t) ? '<span class="badge low">No team sheet</span>' : ''}</td>
         <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.hold_expires_at && (p.payment_status || 'unpaid') === 'unpaid' && t.status === 'pending' ? (p.offer_expires_at ? `<br><span class="badge low">Offered from waiting list</span><br><span class="small">Pay by ${esc(dayLabel(londonDate(new Date(p.hold_expires_at))))} ${timeOf(p.hold_expires_at)}, then it passes on</span>` : `<br><span class="small">Reserved until ${timeOf(p.hold_expires_at)}, released if not paid</span>`) : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
@@ -131,7 +135,7 @@
       </details>
       <div class="toolbar">
         <div class="field"><label>Age group<select id="f-ag"><option value="">All age groups</option>${ags.map((a) => `<option value="${a.id}" ${String(a.id) === entryFilter.ag ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
-        <div class="field"><label>Status<select id="f-status"><option value="">All</option>${['pending', 'confirmed', 'waiting_list', 'withdrawn'].map((s) => `<option value="${s}" ${s === entryFilter.status ? 'selected' : ''}>${s.replace('_', ' ')}</option>`).join('')}<option value="nosheet" ${entryFilter.status === 'nosheet' ? 'selected' : ''}>no team sheet yet</option></select></label></div>
+        <div class="field"><label>Status<select id="f-status"><option value="">All</option>${['pending', 'confirmed', 'waiting_list', 'withdrawn'].map((s) => `<option value="${s}" ${s === entryFilter.status ? 'selected' : ''}>${s.replace('_', ' ')}</option>`).join('')}<option value="nosheet" ${entryFilter.status === 'nosheet' ? 'selected' : ''}>no team sheet yet</option><option value="bin" ${inBin ? 'selected' : ''}>the bin (${binned.length})</option></select></label></div>
         <button class="btn secondary" id="csv" type="button">Download as spreadsheet</button>
       </div>
       ${list.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>Age group</th><th>Team</th><th>Manager</th><th>Status</th><th>Team sheet</th><th>Payment</th><th>Actions</th></tr></thead>
@@ -170,7 +174,7 @@
       const btn = e.target.closest('button[data-act]'); if (!btn) return;
       const id = Number(btn.dataset.id), act = btn.dataset.act;
       if (act === 'copylink') { try { await navigator.clipboard.writeText(btn.dataset.link); btn.textContent = 'Copied'; } catch (x) { window.prompt('Copy this link and send it to the manager:', btn.dataset.link); } setTimeout(() => { btn.textContent = 'Copy entry link'; }, 2000); return; }
-      if ((act === 'delete' || act === 'withdraw') && !armed(btn)) return;
+      if ((act === 'delete' || act === 'withdraw' || act === 'purge') && !armed(btn)) return;
       try {
         if (act === 'paid') {
           await q(db.from('team_private').upsert({ team_id: id, payment_status: 'paid', payment_source: 'manual', amount_paid_pence: fee ? fee.price_pence : null, paid_at: new Date().toISOString() }));
@@ -182,7 +186,12 @@
         } else if (act === 'refunded') { if (!armed(e.target.closest('button'))) return; await q(db.from('team_private').update({ refund_status: 'paid', payment_status: 'refunded' }).eq('team_id', id)); flash = 'Marked as refunded.';
         } else if (act === 'restore') { await q(db.from('teams').update({ status: 'pending' }).eq('id', id)); flash = 'Team restored as awaiting payment.';
         } else if (act === 'withdraw') { await q(db.from('teams').update({ status: 'withdrawn', group_id: null }).eq('id', id)); flash = 'Team withdrawn. Its place is free again.';
-        } else if (act === 'delete') { await q(db.from('teams').delete().eq('id', id)); flash = 'Team deleted.'; }
+        } else if (act === 'delete') { const tm = teams.find((x) => x.id === id);
+          await q(db.from('teams').update({ deleted_at: new Date().toISOString(), deleted_prev_status: tm ? tm.status : null, status: 'withdrawn' }).eq('id', id));
+          flash = 'Team moved to the bin. You can restore it for 30 days: choose "the bin" in the Status filter.';
+        } else if (act === 'unbin') { const tm = binned.find((x) => x.id === id);
+          await q(db.from('teams').update({ deleted_at: null, deleted_prev_status: null, status: (tm && tm.deleted_prev_status) || 'withdrawn' }).eq('id', id)); flash = 'Team restored.';
+        } else if (act === 'purge') { await q(db.from('teams').delete().eq('id', id)); flash = 'Team deleted for good.'; }
         await viewEntries();
       } catch (err) { fail(err); }
     });
@@ -915,13 +924,14 @@
         return `<div class="card ${over && players.length ? 'warn-card' : ''}"><h3>Deleting players' details</h3>
           ${s.players_deleted_at ? `<p><strong>Players' details for this tournament were deleted on ${esc(dayLabel(londonDate(new Date(s.players_deleted_at))))}.</strong></p>` : ''}
           <p class="small">${players.length ? `${players.length} players' details are held.` : 'No players\' details are held.'} ${s.players_deleted_at ? '' : (last ? `They are deleted automatically on ${esc(auto)}, 14 days after the last day of the tournament. You can delete them sooner here.` : '')} ${over && players.length ? '<strong>The tournament is over, so these can be deleted now.</strong>' : ''}</p>
-          ${players.length ? '<button type="button" class="danger" id="players-delete">Delete all players\' details now</button>' : ''}</div>`; })()}</div>
+          ${players.length ? '<div class="share-row"><label class="small" for="players-confirm">To delete every player\'s details now, type DELETE:</label><input id="players-confirm" autocomplete="off" style="max-width:140px"><button type="button" class="danger" id="players-delete" disabled>Delete all players\' details</button></div>' : ''}</div>`; })()}</div>
       ${ags.map((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && show(t)); if (!ts.length) return '';
         return `<h2>${esc(a.name)} <span class="small">born on or after ${cutoff(a) ? esc(uk(cutoff(a))) : 'not set'}</span></h2><div class="card sheet-group">${ts.sort((x, y) => (squad[x.id] ? 1 : 0) - (squad[y.id] ? 1 : 0) || x.name.localeCompare(y.name)).map((t) => teamBlock(t, a)).join('')}</div>`; }).join('') || '<p class="empty">Nothing to show.</p>'}`;
     document.getElementById('sheet-filter').addEventListener('change', (e) => { sheetFilter = e.target.value; viewSheets().catch(fail); });
     document.getElementById('sheet-print').addEventListener('click', () => window.print());
-    document.getElementById('players-delete')?.addEventListener('click', async (e) => {
-      if (!armed(e.target)) return;
+    document.getElementById('players-confirm')?.addEventListener('input', (e) => { document.getElementById('players-delete').disabled = e.target.value.trim() !== 'DELETE'; });
+    document.getElementById('players-delete')?.addEventListener('click', async () => {
+      if (document.getElementById('players-confirm').value.trim() !== 'DELETE') return;
       try { const n = await q(db.rpc('delete_player_details', { p_tournament_id: TID })); flash = `${n} players' details deleted. This cannot be undone.`; await viewSheets(); } catch (err) { fail(err); }
     });
     document.getElementById('sheet-remind')?.addEventListener('click', () => { msgPreset = { scope: 'nosheet', subject: 'Please send in your team sheet for the Launton tournament',
@@ -1237,7 +1247,28 @@
         <div class="field"><label>Sponsor form link<input name="sponsor_form_url" type="url" value="${esc(s.sponsor_form_url || '')}"></label></div>
         <div class="field"><label>Refunds are paid by (email)<input name="refund_email" type="email" value="${esc(privateSettings?.refund_email || '')}" placeholder="The person who makes refund bank transfers"></label></div>
         <button class="btn" type="submit">Save settings</button>
-      </form>`;
+      </form>
+      <h2>Backup</h2>
+      <div class="card"><p>Download a copy of everything the site holds: every year's teams, contacts, team sheets, fixtures, scores, sponsors, volunteers and reports. Do this before each tournament day, and after any big change.</p>
+        <p class="small">The file contains personal details, including children's. Keep it somewhere safe and delete old copies. It is a record to fall back on; putting it back into the site is a job for whoever looks after the site.</p>
+        <button type="button" class="btn" id="backup">Download backup</button> <span class="small" id="backup-note"></span></div>`;
+    document.getElementById('backup').addEventListener('click', async (e) => {
+      const btn = e.target, note = document.getElementById('backup-note'); btn.disabled = true;
+      const tables = ['tournaments', 'tournament_private', 'age_groups', 'fee_tiers', 'groups', 'pitches', 'clubs', 'teams', 'team_private', 'team_players', 'matches', 'sponsors', 'sponsor_private', 'volunteer_shifts', 'volunteer_signups', 'volunteer_private', 'problem_reports', 'email_log'];
+      const out = { made_at: new Date().toISOString(), site: 'tournament.launtonfc.co.uk', tables: {} }; let total = 0;
+      try {
+        for (const t of tables) {
+          note.textContent = `Reading ${t.replace(/_/g, ' ')}…`;
+          const rows = [];
+          for (let from = 0; ; from += 1000) { const { data, error } = await db.from(t).select('*').range(from, from + 999); if (error) throw error; rows.push(...data); if (data.length < 1000) break; }
+          out.tables[t] = rows; total += rows.length;
+        }
+        const blob = new Blob([JSON.stringify(out, null, 1)], { type: 'application/json' }), a = document.createElement('a');
+        a.href = URL.createObjectURL(blob); a.download = `launton-tournament-backup-${londonDate(new Date())}.json`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        note.textContent = `Saved ${total} records to your downloads.`;
+      } catch (err) { note.textContent = ''; fail(err); }
+      btn.disabled = false;
+    });
     document.getElementById('set').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1300,6 +1331,43 @@
     screenTimer = setInterval(() => { if (location.hash !== '#/screen') { clearInterval(screenTimer); return; } screenPage++; viewScreen().catch(() => {}); }, 15000);
   }
 
+  // ---------- Print pack: the paper fallback for one session (fixtures, and league tables to fill in by hand) ----------
+  async function viewPack() {
+    const [s, ags, groups, teams, matches, pitches] = await Promise.all([
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('id,name,age_group_id,group_id,status').in('age_group_id', AGIDS).order('name')),
+      q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff')), q(db.from('pitches').select('*').order('sort_order'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    fxSession = pickSession(sessions);
+    const [date, sess] = (fxSession || '|').split('|');
+    const sAgs = ags.filter((a) => a.match_date === date && a.session === sess), agIds = new Set(sAgs.map((a) => a.id));
+    const nm = (id, ph) => teams.find((x) => x.id === id)?.name || ph || 'To be decided';
+    const list = matches.filter((m) => agIds.has(m.age_group_id) && m.kickoff);
+    const agName = (id) => ags.find((a) => a.id === id)?.name || '', pName = (id) => pitches.find((x) => x.id === id)?.name || '';
+    const title = `${date ? dayLabel(date) : ''} ${sess === 'PM' ? 'afternoon' : 'morning'}`;
+    const fixtureRows = (ms) => ms.map((m) => `<tr><td>${timeOf(m.kickoff)}</td><td>${esc(pName(m.pitch_id))}</td><td><strong>${esc(m.match_code || '')}</strong></td><td>${esc(agName(m.age_group_id))}</td>
+      <td class="pk-team">${esc(nm(m.home_team_id, m.home_placeholder))}</td><td class="pk-box"></td><td class="pk-box"></td><td class="pk-team">${esc(nm(m.away_team_id, m.away_placeholder))}</td><td class="pk-box pk-pens"></td></tr>`).join('');
+    const head = '<thead><tr><th>Time</th><th>Pitch</th><th>Ref</th><th>Age group</th><th>Home</th><th colspan="2">Score</th><th>Away</th><th>Pens</th></tr></thead>';
+    main.innerHTML = `
+      <div class="no-print"><h1>Print pack</h1>${notice()}
+        <p class="lede">The paper copy to fall back on if the signal or the site fails: every fixture for the session with space for the score, and league tables to fill in by hand.</p>
+        <div class="toolbar">${sessionPicker('pack-session', sessions)}<button type="button" class="btn" id="pack-print">Print</button></div>
+        <p class="small">Print it the evening before, once the fixtures are final. Landscape fits best.</p></div>
+      ${list.length ? `
+      <section class="pack"><h2>${esc(s.name || 'Tournament')}: fixtures, ${esc(title)}</h2>
+        <table class="admin pk">${head}<tbody>${fixtureRows(list)}</tbody></table></section>
+      ${pitches.filter((pt) => list.some((m) => m.pitch_id === pt.id)).map((pt) => `<section class="pack pk-break"><h2>${esc(pt.name)}: ${esc(title)}</h2>
+        <table class="admin pk">${head}<tbody>${fixtureRows(list.filter((m) => m.pitch_id === pt.id))}</tbody></table></section>`).join('')}
+      <section class="pack pk-break"><h2>League tables to fill in: ${esc(title)}</h2>
+        <p class="small">Win ${s.points_win} points, scoring draw ${s.points_score_draw ?? s.points_draw}, 0-0 draw ${s.points_draw}.</p>
+        <div class="pk-tables">${sAgs.map((a) => groups.filter((g) => g.age_group_id === a.id).map((g) => { const ts = teams.filter((t) => t.group_id === g.id);
+          return `<div class="pk-table"><h3>${esc(a.name)} ${esc(g.name)}</h3><table class="admin pk"><thead><tr><th>Team</th><th>P</th><th>W</th><th>D</th><th>L</th><th>F</th><th>A</th><th>Pts</th><th>Pos</th></tr></thead>
+            <tbody>${ts.map((t) => `<tr><td class="pk-team">${esc(t.name)}${t.status === 'withdrawn' ? ' (withdrawn)' : ''}</td>${'<td class="pk-box"></td>'.repeat(8)}</tr>`).join('')}</tbody></table></div>`; }).join('')).join('')}</div></section>`
+      : '<p class="empty">There are no fixtures for this session yet. Build them on the Fixtures page first.</p>'}`;
+    document.getElementById('pack-session').addEventListener('change', (e) => { fxSession = e.target.value; try { sessionStorage.setItem('lyfc-admin-session', fxSession); } catch (x) { /* ignore */ } viewPack().catch(fail); });
+    document.getElementById('pack-print').addEventListener('click', () => window.print());
+  }
+
   // ---------- How to: a plain guide to running the tournament with this site ----------
   async function viewHelp() {
     const step = (t, items) => `<details class="card help-card"><summary>${t}</summary><ol>${items.map((i) => `<li>${i}</li>`).join('')}</ol></details>`;
@@ -1320,7 +1388,8 @@
         '<a href="#/entries">Entries</a> lists every team, who has paid and how. Use the filters at the top to find a team.',
         'To add a team by hand (a Launton team, a free entry, or someone paying another way), use <strong>Add a team</strong> and choose how it is paid.',
         'When an age group is full, new entries join the waiting list. When a place comes up, the site offers it to the next team in line and gives them 24 hours to pay. If they do not, it moves to the next team. You do not need to do anything.'])}
-      ${step('Withdrawals and refunds', ['A manager can withdraw their team from their own entry page. The refund is worked out from the refund dates and sent back to their card automatically.',
+      ${step('Withdrawals and refunds', ['A manager can withdraw their team from their own entry page. They are emailed a link and the team is only withdrawn when they open it. The refund is worked out from the refund dates and sent back to their card automatically.',
+        'If the team was already in the fixtures, the next team to take a place in that age group takes over its games. If nobody does, its opponents are given 1-0 wins on the day.',
         'You get an email each time. If a refund could not go to a card, the email says so and the refund contact is asked to pay it. Press <strong>Refund paid</strong> in Entries once that is done.',
         'To withdraw a team yourself, use <strong>Withdraw</strong> in Entries. That does not refund anything, so arrange the refund separately.'])}
       ${step('Team sheets', ['Each manager fills in their players from their entry page: up to 8 players, no more than 2 guests.',
@@ -1340,7 +1409,7 @@
         'The overview at the top shows the gaps across all three days. Print the rota from the same page.'])}
       ${step('Print', ['<a href="#/scorecards">Score cards</a>: one card per game, six to a page, grouped by pitch.',
         '<a href="#/sheets">Team sheets</a> and the volunteer rota.',
-        'Print the fixtures from the public Fixtures page as a fallback in case the signal fails.'])}
+        '<a href="#/pack">Print pack</a>: every fixture for the session with space for scores, and league tables to fill in by hand. This is your fallback if the signal fails.', 'In <a href="#/settings">Settings</a>, press <strong>Download backup</strong> the evening before each day.'])}
       <h2>On the day</h2>
       ${step('Check teams in', ['In <a href="#/checkin">Check-in</a>, tick each team as it arrives. Teams with no team sheet are flagged.',
         'If a team has not turned up, mark it <strong>Not on site</strong>. Its opponents are given a 1-0 win and the public pages update.',
@@ -1360,7 +1429,8 @@
       <div class="card"><ul>
         <li><strong>No signal at the hub:</strong> carry on with the printed score cards and fixtures, and enter the scores when the signal returns.</li>
         <li><strong>A wrong score was saved:</strong> find the game in Scores, correct it and save again.</li>
-        <li><strong>A manager has lost their entry link:</strong> find the team in Entries, press <strong>Copy entry link</strong> and send it to them. Only send it to the manager.</li>
+        <li><strong>A manager has lost their entry link:</strong> point them to <strong>Find my entry</strong> on the Enter a team page, which emails it to them. Or find the team in Entries, press <strong>Copy entry link</strong> and send it to the manager only.</li>
+        <li><strong>A team was deleted by mistake:</strong> in Entries, choose <strong>the bin</strong> in the Status filter and press <strong>Restore</strong>. Teams stay in the bin for 30 days.</li>
         <li><strong>A payment is missing:</strong> check the payment in Stripe. If it was paid, press <strong>Mark paid</strong> on the team in Entries.</li>
         <li><strong>Anything else:</strong> the site, database and payments are listed below.</li>
       </ul></div>
@@ -1377,7 +1447,7 @@
     document.getElementById('help-print').addEventListener('click', () => { main.querySelectorAll('details.help-card').forEach((d) => { d.open = true; }); window.print(); });
   }
 
-  const routes = { screen: viewScreen, help: viewHelp, entries: viewEntries, sheets: viewSheets, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { screen: viewScreen, help: viewHelp, pack: viewPack, entries: viewEntries, sheets: viewSheets, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

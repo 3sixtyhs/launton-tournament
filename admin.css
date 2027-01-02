@@ -259,3 +259,15 @@ body.tt-on main, body.tt-on .wrap { max-width: none; padding: 0; margin: 0; }
 .tt:hover .tt-ctl, .tt-ctl:focus-within { opacity: 1; }
 .tt-ctl a, .tt-ctl button, .tt-ctl select { color: #fff; background: #333; border: 1px solid #666; border-radius: 6px; padding: 6px 10px; font: inherit; text-decoration: none; min-height: 0; width: auto; cursor: pointer; }
 @media (max-aspect-ratio: 4/3) { .tt-main { grid-template-columns: 1fr; } .tt-leagues { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tt { font-size: 2.6vw; overflow: auto; } }
+
+/* ---- Print pack ---- */
+.pack h2 { margin: 18px 0 8px; }
+table.pk { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+table.pk th, table.pk td { border: 1px solid #8a94a3; padding: 4px 6px; }
+table.pk .pk-box { width: 34px; min-width: 34px; }
+table.pk .pk-pens { width: 52px; }
+table.pk .pk-team { font-weight: 600; }
+.pk-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 14px; }
+.pk-table h3 { margin: 0 0 4px; font-size: 0.95rem; }
+.pk-table { break-inside: avoid; }
+@media print { .pk-break { break-before: page; } table.pk { font-size: 9.5pt; } table.pk tr { break-inside: avoid; } .pack h2 { margin-top: 0; } #admin-nav { display: none !important; } }
