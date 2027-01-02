@@ -756,8 +756,11 @@
     };
     const sessTimes = () => { const [d, x] = document.getElementById('vol-session').value.split('|'); return { d, x }; };
     document.getElementById('vol-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); });
-    const stdRows = (d, x) => { const from = x === 'AM' ? '07:30' : '13:00', to = x === 'AM' ? '13:00' : '18:30';
-      return [['Car parking', 3], ['Control hub', 2], ['BBQ', 3], ['Slushies', 2], ['General help', 4]].map(([role, n]) => ({ role, shift_date: d, start_time: from, end_time: to, needed: n, open_signup: true })); };
+    // Numbers and hours from the club's 2026 rota: car parking covers the two arrival rushes, the food stall runs in two shifts
+    const stdRows = (d, x) => { const am = x === 'AM', from = am ? '07:30' : '13:00', to = am ? '13:00' : '18:30';
+      return [['Car parking', 10, am ? '07:30' : '11:00', am ? '09:30' : '14:00'], ['Control hub', 2, from, to], ['BBQ', 9, am ? '08:00' : '13:00', am ? '13:00' : '17:00'],
+        ['Slushies', 1, am ? '08:00' : '13:00', am ? '13:00' : '17:00'], ['General help', 4, from, to]]
+        .map(([role, n, st, en]) => ({ role, shift_date: d, start_time: st, end_time: en, needed: n, open_signup: true })); };
     document.getElementById('vol-std').addEventListener('click', async () => { try { const { d, x } = sessTimes(); await addMany(stdRows(d, x), 'volunteer slots'); } catch (e) { fail(e); } });
     const refRows = (d, x) => {
       const agIds = ags.filter((a) => a.match_date === d && a.session === x).map((a) => a.id), used = [...new Set(matches.filter((m) => agIds.includes(m.age_group_id) && m.pitch_id).map((m) => m.pitch_id))];
