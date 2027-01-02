@@ -41,6 +41,7 @@ window.LYFC_CONTENT = {
       <ul>
         <li><strong>Hot food:</strong> burgers, lamb and mint burgers, chicken burgers, meat-free burgers, bacon and sausage baps.</li>
         <li><strong>Drinks:</strong> tea and coffee, slushies, water, and cold drinks from the bar.</li>
+        <li><strong>The bar:</strong> alcoholic drinks can be bought from the bar, which opens at 11:00am. This is a children's event, so please drink sensibly.</li>
         <li>Sweet stall and ice cream stall.</li>
         <li>Penalty shootout competition.</li>
       </ul>
