@@ -950,7 +950,7 @@
           <div class="field" style="grid-column:span 2"><label>Subject<input name="subject" required maxlength="150" placeholder="For example, Saturday morning: start delayed to 09:30"></label></div>
           <div class="field" style="grid-column:1/-1"><label>Message<textarea name="message" rows="8" required maxlength="5000" placeholder="Write the message here. Leave a blank line between paragraphs."></textarea></label></div>
         </div>
-        <label class="check"><input type="checkbox" name="pending" checked> Include teams that have a place held but have not paid yet</label>
+        <label class="check"><input type="checkbox" name="pending"> Also include teams that have not paid yet (teams you added by hand, or gave a place to from the waiting list)</label>
         <p id="msg-count" class="small" style="font-weight:700"></p>
         <div class="actions"><button type="button" id="msg-test">Send a test to ${esc(me)}</button><button type="submit" class="primary" id="msg-send">Send</button></div>
         <p class="small">The free email plan sends up to 100 emails a day and 3,000 a month. A message to everyone may be more than 100, so for the whole tournament send one session at a time, or ask about the paid plan.</p>
