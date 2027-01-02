@@ -137,10 +137,10 @@ Deno.serve(async (req) => {
       const out = await send([{ to: me.user.email, subject: `[Test] ${subject}`, html, text }]);
       return reply(out.sent ? { sent: 1, test: true, to: me.user.email } : { error: out.error }, out.sent ? 200 : 502);
     }
-    const { data: rows, error } = await db.from('team_private').select('email, team:teams!inner(status, age_group:age_groups!inner(id, tournament_id, match_date, session))').eq('team.age_group.tournament_id', Number(body.tournament_id));
+    const { data: rows, error } = await db.from('team_private').select('email, team:teams!inner(status, age_group:age_groups!inner(id, tournament_id, match_date, session))');
     if (error) return reply({ error: 'Could not read the entries.' }, 500);
     const scope = String(body.scope ?? 'all'), statuses = body.include_pending ? ['confirmed', 'pending'] : ['confirmed'];
-    const emails = [...new Set((rows ?? []).filter((r: any) => statuses.includes(r.team.status)
+    const emails = [...new Set((rows ?? []).filter((r: any) => r.team?.age_group?.tournament_id === Number(body.tournament_id) && statuses.includes(r.team.status)
       && (scope === 'all' || scope === `${r.team.age_group.match_date}|${r.team.age_group.session}` || scope === `ag:${r.team.age_group.id}`))
       .map((r: any) => String(r.email ?? '').trim().toLowerCase()).filter((e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))];
     if (!emails.length) return reply({ error: 'Nobody matches that choice.' }, 400);
