@@ -758,8 +758,8 @@
     document.getElementById('vol-session').addEventListener('change', (e) => { fxSession = e.target.value; keepSession(); });
     // Numbers and hours from the club's 2026 rota: car parking covers the two arrival rushes, the food stall runs in two shifts
     const stdRows = (d, x) => { const am = x === 'AM', from = am ? '07:30' : '13:00', to = am ? '13:00' : '18:30';
-      return [['Car parking', 10, am ? '07:30' : '11:00', am ? '09:30' : '14:00'], ['Control hub', 2, from, to], ['BBQ', 9, am ? '08:00' : '13:00', am ? '13:00' : '17:00'],
-        ['Slushies', 1, am ? '08:00' : '13:00', am ? '13:00' : '17:00'], ['General help', 4, from, to]]
+      return [['Car parking', 10, am ? '07:30' : '11:00', am ? '09:30' : '14:00'], ['Control hub', 1, from, to], ['BBQ', 9, am ? '08:00' : '13:00', am ? '13:00' : '17:00'],
+        ['Slushies', 1, am ? '08:00' : '13:00', am ? '13:00' : '17:00']]
         .map(([role, n, st, en]) => ({ role, shift_date: d, start_time: st, end_time: en, needed: n, open_signup: true })); };
     document.getElementById('vol-std').addEventListener('click', async () => { try { const { d, x } = sessTimes(); await addMany(stdRows(d, x), 'volunteer slots'); } catch (e) { fail(e); } });
     const refRows = (d, x) => {
