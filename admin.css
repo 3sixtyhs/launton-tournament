@@ -332,3 +332,12 @@ table.pk .pk-team { font-weight: 600; }
 .bs-qr h2 { color: #f7ec61; font-size: 1.15em; text-transform: uppercase; letter-spacing: 0.04em; }
 .bs-qr p { margin: 0.3em 0; color: rgba(255,255,255,0.8); font-size: 0.9em; }
 .bs-qr strong { font-size: 0.9em; word-break: break-all; }
+/* badges sized from the screen height so they always sit inside their row */
+.bs-row { overflow: hidden; }
+.bs-crest, .bs-crest.bs-init { width: min(1.5em, 2.5vh); height: min(1.5em, 2.5vh); font-size: inherit; }
+.bs-crest.bs-init { font-size: inherit; } .bs-crest.bs-init { line-height: 1; }
+.bs-crest.bs-init { text-indent: 0; }
+.bs-init-t { font-size: min(0.62em, 1.05vh); font-weight: 800; }
+.bs-sponsors { flex-wrap: nowrap; overflow: hidden; min-width: 0; }
+.bs-sponsors img { height: 3.6vh; max-width: 8vw; flex: 0 0 auto; }
+.bs-foot { min-width: 0; } .bs-key { white-space: nowrap; }

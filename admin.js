@@ -1343,7 +1343,7 @@
         const logo = colour ? `badges/launton-${colour.toLowerCase()}.png` : (okUrl(c.logo_url) ? c.logo_url : '');
         if (logo) return `<img class="bs-crest" src="${esc(logo)}" alt="">`;
         const col = /^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776';
-        return `<span class="bs-crest bs-init" style="background:${col}">${esc((c.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`; };
+        return `<span class="bs-crest bs-init" style="background:${col}"><span class="bs-init-t">${esc((c.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span></span>`; };
       const gd = (n) => (n > 0 ? '+' + n : String(n));
       const league = (l) => `<section class="bs-card bs-league"><header><h2>${esc(l.ag)}</h2><span>${esc(l.group)}</span></header>
         <div class="bs-row bs-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>GD</span><span>Pts</span></div>
