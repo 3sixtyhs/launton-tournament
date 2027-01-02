@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
   const form = new URLSearchParams();
   form.set('mode', 'payment');
   // cards only, which is also what Apple Pay and Google Pay use; no buy-now-pay-later or other wallets
-  form.set('payment_method_types[0]', 'card');
+  form.set('allowed_payment_method_types[0]', 'card');
   form.set('success_url', `${SITE}?entry=${token}&paid=1#/entry`);
   form.set('cancel_url', `${SITE}?entry=${token}#/entry`);
   form.set('client_reference_id', token);
