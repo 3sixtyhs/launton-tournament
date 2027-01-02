@@ -123,6 +123,47 @@ Deno.serve(async (req) => {
     return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
   }
 
+  // ---- The waiting list: offer free places in order, lapse offers not paid in 24 hours, and send the emails.
+  // Anyone may call this: it only carries out what the rules already say, and each email is sent once.
+  if (body.action === 'waiting_list') {
+    const { data: res, error } = await db.rpc('process_waiting_list');
+    if (error) { console.error('waiting list failed', error.message); return reply({ error: 'Could not process the waiting list.' }, 500); }
+    const cols = 'team_id, manager_name, email, entry_token, hold_expires_at, withdraw_reason, team:teams(name, status, age_group:age_groups(name, match_date, session, tournament_id))';
+    const { data: offerRows } = await db.from('team_private').select(cols).not('offer_expires_at', 'is', null).is('offer_email_sent_at', null).eq('payment_status', 'unpaid').limit(25);
+    const { data: lapsedRows } = await db.from('team_private').select(cols).not('offer_expires_at', 'is', null).is('lapsed_email_sent_at', null).eq('payment_status', 'unpaid').like('withdraw_reason', 'Waiting list offer%').limit(25);
+    const today = new Date().toISOString().slice(0, 10), notes: string[] = [];
+    let sent = 0;
+    for (const r of (offerRows ?? []).filter((x: any) => x.team?.status === 'pending' && x.email)) {
+      const a = (r as any).team.age_group, link = `${SITE}?entry=${r.entry_token}#/entry`;
+      const { data: fee } = await db.from('fee_tiers').select('price_pence').eq('tournament_id', a.tournament_id).gte('valid_until', today).order('valid_until').limit(1).maybeSingle();
+      const by = new Date(String(r.hold_expires_at)).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+      const out = await send([{ to: String(r.email), subject: `A place has come up for ${(r as any).team.name} at the Launton tournament`,
+        html: layout('A place has come up', `<p>Hi ${esc(firstName(r.manager_name ?? ''))},</p>
+          <p>Good news. A place has come up in <strong>${esc(a.name)}</strong> (${esc(when(a))}) and <strong>${esc((r as any).team.name)}</strong> is next on the waiting list.</p>
+          <p><strong>The place is yours if you pay${fee ? ` ${esc(money(fee.price_pence))}` : ''} by ${esc(by)}.</strong> That is 24 hours from now. If it is not paid by then, the place goes to the next team on the list.</p>
+          ${button(link, 'Pay and take the place')}
+          <p>If you no longer want the place, you do not need to do anything. Please read the <a href="${SITE}#/refunds">refund policy</a> before you pay.</p><p>Launton Youth FC</p>`, FOOT),
+        text: [`Hi ${firstName(r.manager_name ?? '')},`, '', `A place has come up in ${a.name} (${when(a)}) and ${(r as any).team.name} is next on the waiting list.`, '',
+          `The place is yours if you pay${fee ? ' ' + money(fee.price_pence) : ''} by ${by}. If it is not paid by then, the place goes to the next team on the list.`, '', `Pay and take the place: ${link}`, '', 'Launton Youth FC'].join('\n') }]);
+      if (out.sent) { sent++; await db.from('team_private').update({ offer_email_sent_at: new Date().toISOString() }).eq('team_id', r.team_id); notes.push(`Offered: ${(r as any).team.name}, ${a.name} (pay by ${by})`); }
+    }
+    for (const r of (lapsedRows ?? []).filter((x: any) => x.team?.status === 'withdrawn' && x.email)) {
+      const a = (r as any).team.age_group;
+      const out = await send([{ to: String(r.email), subject: `Your waiting list place for ${(r as any).team.name} has passed to the next team`,
+        html: layout('Your offer has run out', `<p>Hi ${esc(firstName(r.manager_name ?? ''))},</p>
+          <p>We offered <strong>${esc((r as any).team.name)}</strong> a place in ${esc(a.name)}, but it was not paid for within 24 hours, so it has gone to the next team on the waiting list. Nothing has been charged.</p>
+          <p>If you would still like to play, you are welcome to <a href="${SITE}#/enter">enter again</a>, and you will join the waiting list if the age group is full.</p><p>Launton Youth FC</p>`, FOOT),
+        text: [`Hi ${firstName(r.manager_name ?? '')},`, '', `We offered ${(r as any).team.name} a place in ${a.name}, but it was not paid for within 24 hours, so it has gone to the next team on the waiting list. Nothing has been charged.`, '',
+          `If you would still like to play, you can enter again: ${SITE}#/enter`, '', 'Launton Youth FC'].join('\n') }]);
+      if (out.sent) { sent++; await db.from('team_private').update({ lapsed_email_sent_at: new Date().toISOString() }).eq('team_id', r.team_id); notes.push(`Offer not taken up: ${(r as any).team.name}, ${a.name}`); }
+    }
+    // one short note to the committee when something happened
+    if (notes.length) await send([{ to: REPLY_TO, subject: `Waiting list: ${notes.length} ${notes.length === 1 ? 'update' : 'updates'}`,
+      html: layout('Waiting list update', `<p>The website has worked through the waiting list.</p>${list(notes.map((n) => esc(n)))}<p>Teams offered a place have 24 hours to pay. If they do not, the place passes to the next team automatically.</p>`, FOOT),
+      text: ['The website has worked through the waiting list.', '', ...notes.map((n) => '- ' + n)].join('\n') }]);
+    return reply({ ...(res ?? {}), emails: sent });
+  }
+
   // ---- A sponsor has paid: only the payment function may ask for this
   if (body.action === 'sponsor_paid') {
     if (!bearer || bearer !== serverKey()) return reply({ error: 'Not allowed.' }, 403);
@@ -163,6 +204,21 @@ Deno.serve(async (req) => {
     const { data: w, error } = await db.rpc('withdraw_team', { p_token: body.token, p_team_id: Number(body.team_id), p_reason: String(body.reason ?? '') });
     if (error) return reply({ error: error.code === 'P0001' ? error.message : 'Sorry, the team could not be withdrawn. Please email the committee.' }, 400);
     const refund = Number(w.refund_pence ?? 0), paid = Number(w.paid_pence ?? 0), pct = Number(w.percent ?? 0);
+    // A card payment is refunded to the same card through Stripe. Anything else (or a refund Stripe turns down) is passed to the treasurer instead.
+    let refunded = false;
+    const sk = Deno.env.get('STRIPE_SECRET_KEY');
+    if (refund > 0 && sk && w.payment_source === 'stripe' && w.stripe_payment_intent) {
+      try {
+        const rf = new URLSearchParams({ payment_intent: String(w.stripe_payment_intent), amount: String(refund), reason: 'requested_by_customer' });
+        rf.set('metadata[team_id]', String(w.team_id)); rf.set('metadata[entry_token]', String(body.token));
+        const r = await fetch('https://api.stripe.com/v1/refunds', { method: 'POST', headers: { Authorization: `Bearer ${sk}`, 'Content-Type': 'application/x-www-form-urlencoded', 'Idempotency-Key': `lyfc-withdraw-${w.team_id}` }, body: rf });
+        const j = await r.json();
+        if (r.ok && j.id && j.status !== 'failed' && j.status !== 'canceled') {
+          refunded = true;
+          await db.from('team_private').update({ refund_status: 'paid', payment_status: 'refunded', stripe_refund_id: j.id }).eq('team_id', Number(w.team_id));
+        } else console.error('card refund failed', j?.error?.message ?? j?.status);
+      } catch (e) { console.error('card refund failed', (e as Error).message); }
+    }
     const sum = refund ? `${money(refund)} (${pct === 100 ? 'the full' : 'half of the'} ${money(paid)} paid${pct === 100 ? '' : `, which is ${money(Math.round(paid * pct / 100))}`}, less the £1 transaction fee)` : '';
     const why = paid === 0 ? 'Nothing had been paid for this team, so there is no refund.' : refund ? `Refund due: ${sum}.` : `No refund is due under the refund policy: the team paid ${money(paid)}, and the refund period ended on ${w.refund_half_until ? day(w.refund_half_until) : 'the published date'}.`;
     const facts = [`<strong>Team:</strong> ${esc(w.team)}, ${esc(w.age_group)} (${esc(when(w))})`, `<strong>Manager:</strong> ${esc(w.manager_name)}, <a href="mailto:${esc(w.email)}">${esc(w.email)}</a>, ${esc(w.mobile)}`,
@@ -174,12 +230,12 @@ Deno.serve(async (req) => {
     // the committee
     msgs.push({ to: REPLY_TO, subject: `Withdrawn: ${w.team}, ${w.age_group}`,
       html: layout('A team has withdrawn', `<p>${esc(w.manager_name)} has withdrawn this team from the ${esc(w.tournament)} using their entry page. The place has been released.</p>${list(facts)}
-        <p><strong>${esc(why)}</strong>${refund && w.refund_email ? ` ${esc(w.refund_email)} has been asked to pay it by bank transfer.` : ''}</p>
+        <p><strong>${esc(refunded ? `Refunded ${sum} to the card they paid with, through Stripe. There is nothing for anyone to do.` : why)}</strong>${refund && !refunded ? (w.refund_email ? ` It could not be refunded to a card automatically, so ${esc(w.refund_email)} has been asked to pay it by bank transfer.` : ' It could not be refunded to a card automatically and no refund contact is set in Settings, so it needs paying by hand.') : ''}</p>
         ${w.in_fixtures ? '<p><strong>This team was already in a group.</strong> Its fixtures are still in place, so the group and fixtures need redoing, or its games marking as not played.</p>' : ''}
-        ${w.status === 'waiting_list' ? '' : '<p>If there is a waiting list for this age group, the place can now be offered to the next team from the Entries page.</p>'}`, FOOT),
-      text: [`${w.manager_name} has withdrawn this team from the ${w.tournament}. The place has been released.`, '', ...factsText, '', why, w.in_fixtures ? 'This team was already in a group, so the fixtures need attention.' : ''].join('\n') });
+        ${w.status === 'waiting_list' ? '' : '<p>If there is a waiting list for this age group, the place is offered automatically to the next team in line, who have 24 hours to pay.</p>'}`, FOOT),
+      text: [`${w.manager_name} has withdrawn this team from the ${w.tournament}. The place has been released.`, '', ...factsText, '', refunded ? `Refunded ${sum} to the card they paid with, through Stripe.` : why, w.in_fixtures ? 'This team was already in a group, so the fixtures need attention.' : ''].join('\n') });
     // the person who pays refunds
-    if (refund && w.refund_email) msgs.push({ to: String(w.refund_email), subject: `Refund to pay: ${money(refund)} to ${w.manager_name} (${w.team})`,
+    if (refund && !refunded && w.refund_email) msgs.push({ to: String(w.refund_email), subject: `Refund to pay: ${money(refund)} to ${w.manager_name} (${w.team})`,
       html: layout(`Please refund ${money(refund)}`, `<p>Hello,</p><p>A team has withdrawn from the ${esc(w.tournament)} and is due a refund under the refund policy. Please could you pay it by bank transfer.</p>
         <p style="font-size:18px;"><strong>Amount to refund: ${esc(money(refund))}</strong></p>
         <p>That is ${pct === 100 ? 'the full' : '50% of the'} ${esc(money(paid))} they paid${pct === 100 ? '' : ` (${esc(money(Math.round(paid * pct / 100)))})`}, less the £1 transaction fee.</p>${list(facts)}
@@ -190,13 +246,13 @@ Deno.serve(async (req) => {
     // the manager
     if (w.email) msgs.push({ to: String(w.email), subject: `${w.team} has been withdrawn from the Launton tournament`,
       html: layout('Your team has been withdrawn', `<p>Hi ${esc(firstName(w.manager_name))},</p><p>We have withdrawn <strong>${esc(w.team)}</strong> (${esc(w.age_group)}) from the ${esc(w.tournament)}, as you asked. Your place has been released.</p>
-        <p>${refund ? `<strong>Your refund is ${esc(sum)}.</strong> It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details, so please do not send them by replying to this email.` : esc(why)}</p>
+        <p>${refunded ? `<strong>Your refund is ${esc(sum)}.</strong> It has been sent back to the card you paid with. It usually shows on your statement within 5 to 10 working days.` : refund ? `<strong>Your refund is ${esc(sum)}.</strong> It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details, so please do not send them by replying to this email.` : esc(why)}</p>
         <p>The refund policy is on the <a href="${SITE}#/refunds">website</a>. If this was a mistake, reply to this email as soon as you can.</p><p>Launton Youth FC</p>`, FOOT),
       text: [`Hi ${firstName(w.manager_name)},`, '', `We have withdrawn ${w.team} (${w.age_group}) from the ${w.tournament}, as you asked. Your place has been released.`, '',
-        refund ? `Your refund is ${sum}. It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.` : why, '', `Refund policy: ${SITE}#/refunds`, 'If this was a mistake, reply to this email as soon as you can.', '', 'Launton Youth FC'].join('\n') });
+        refunded ? `Your refund is ${sum}. It has been sent back to the card you paid with and usually shows within 5 to 10 working days.` : refund ? `Your refund is ${sum}. It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.` : why, '', `Refund policy: ${SITE}#/refunds`, 'If this was a mistake, reply to this email as soon as you can.', '', 'Launton Youth FC'].join('\n') });
     const out = await send(msgs);
     await db.from('email_log').insert({ tournament_id: Number(w.tournament_id), kind: 'withdrawal', subject: `Withdrawn: ${w.team}, ${w.age_group}`, audience: 'Committee, treasurer and manager', recipients: out.sent, failed: out.failed, sent_by: 'website' });
-    return reply({ withdrawn: true, refund_pence: refund, emails_sent: out.sent, emails_failed: out.failed });
+    return reply({ withdrawn: true, refund_pence: refund, refunded_to_card: refunded, emails_sent: out.sent, emails_failed: out.failed });
   }
 
   // ---- A message from the organisers to managers: signed-in admins only

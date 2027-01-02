@@ -218,3 +218,44 @@ h2 .small { font-weight: 400; margin-left: 8px; }
 @media (max-width: 700px) { .badge-row { grid-template-columns: 52px 1fr; } .badge-row .b-pending, .badge-row .actions { grid-column: 1 / -1; justify-content: flex-start; } }
 
 .warn-card { border-left: 4px solid #b45309; }
+
+/* ---- How to ---- */
+.help-card { margin-bottom: 8px; }
+.help-card summary { font-weight: 700; cursor: pointer; }
+.help-card ol { margin: 10px 0 0; padding-left: 22px; }
+.help-card li { margin: 0 0 6px; }
+
+/* ---- Big screen, teletext style ---- */
+body.tt-on .site-header, body.tt-on .site-footer, body.tt-on #admin-nav { display: none !important; }
+body.tt-on { background: #000; overflow: hidden; }
+body.tt-on main, body.tt-on .wrap { max-width: none; padding: 0; margin: 0; }
+.tt { position: fixed; inset: 0; background: #000; color: #fff; font-family: 'VT323', 'Courier New', monospace; font-size: 1.75vw; line-height: 1.02; padding: 1.2vh 1.6vw; display: flex; flex-direction: column; text-transform: none; letter-spacing: 0.02em; overflow: hidden; }
+.tt h2 { font: inherit; margin: 0; }
+.tt-y { color: #ff0; } .tt-c { color: #0ff; } .tt-w { color: #fff; } .tt-g { color: #0f0; } .tt-r { color: #f00; }
+.tt-top { display: flex; justify-content: space-between; }
+.tt-title { display: flex; align-items: flex-end; gap: 1.6vw; margin: 0 0 1.2vh; }
+.tt-big { color: #0f0; font-size: 7.2vw; line-height: 0.72; transform: scaleY(1.25); transform-origin: bottom; letter-spacing: -0.02em; }
+.tt-sub { font-size: 2.1vw; line-height: 0.95; padding-bottom: 0.3vh; }
+.tt-page { margin-left: auto; text-align: right; font-size: 1.9vw; line-height: 0.95; }
+.tt-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 1.05fr; gap: 1.6vw; }
+.tt-leagues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 1.4vh 1.6vw; min-height: 0; }
+.tt-league { min-width: 0; overflow: hidden; }
+.tt-league h2 { color: #ff0; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-row { display: grid; grid-template-columns: 1.1em minmax(0, 1fr) repeat(6, 1.25em) 1.9em; column-gap: 0.25em; white-space: nowrap; }
+.tt-row > span { text-align: right; }
+.tt-row > .tt-name { text-align: left; overflow: hidden; text-overflow: clip; }
+.tt-head { color: #fff; }
+.tt-results { min-width: 0; overflow: hidden; }
+.tt-bar { background: #0f0; color: #00f; padding: 0 0.4em; margin-bottom: 0.6vh !important; }
+.tt-res { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 0.4em; margin-bottom: 0.9vh; }
+.tt-res > .tt-y { grid-column: 1 / -1; font-size: 0.8em; }
+.tt-res > .tt-name { overflow: hidden; white-space: nowrap; }
+.tt-res > .tt-name:last-of-type { text-align: right; }
+.tt-res > b { font-weight: 400; color: #ff0; }
+.tt-res > em { grid-column: 1 / -1; font-style: normal; color: #0f0; font-size: 0.8em; text-align: center; }
+.tt-foot { display: flex; gap: 2.2vw; margin-top: 0.8vh; }
+.tt-foot .tt-c { margin-left: auto; }
+.tt-ctl { position: fixed; top: 0; right: 0; display: flex; gap: 8px; align-items: center; padding: 8px 12px; background: #111; font: 14px/1.2 system-ui, sans-serif; opacity: 0; transition: opacity .2s; border-bottom-left-radius: 8px; }
+.tt:hover .tt-ctl, .tt-ctl:focus-within { opacity: 1; }
+.tt-ctl a, .tt-ctl button, .tt-ctl select { color: #fff; background: #333; border: 1px solid #666; border-radius: 6px; padding: 6px 10px; font: inherit; text-decoration: none; min-height: 0; width: auto; cursor: pointer; }
+@media (max-aspect-ratio: 4/3) { .tt-main { grid-template-columns: 1fr; } .tt-leagues { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tt { font-size: 2.6vw; overflow: auto; } }

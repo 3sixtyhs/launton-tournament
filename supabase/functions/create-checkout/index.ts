@@ -118,6 +118,7 @@ Deno.serve(async (req) => {
   const ids = due.map((r: any) => r.team_id);
   await db.from('team_private').update({ stripe_session_id: session.id }).in('team_id', ids);
   // keep the reservation alive while the payment page is open (entries added by the organisers have no time limit)
-  await db.from('team_private').update({ hold_expires_at: holdUntil }).in('team_id', ids).not('hold_expires_at', 'is', null);
+  // (only ever made later, so a 24-hour waiting-list offer is not cut short)
+  await db.from('team_private').update({ hold_expires_at: holdUntil }).in('team_id', ids).not('hold_expires_at', 'is', null).lt('hold_expires_at', holdUntil);
   return reply({ url: session.url });
 });

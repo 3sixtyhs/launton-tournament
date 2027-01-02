@@ -159,6 +159,55 @@ window.LYFC_CONTENT = {
       <li>Appeals must be lodged within 10 minutes of the end of the match, with £10, which is returned if the appeal is upheld.</li>
     </ul></div>`,
 
+  privacy: `
+    <h1>Privacy notice</h1>
+    <p class="lede">What Launton Youth FC does with the details you give us on this site.</p>
+    <div class="card">
+      <p>Launton Youth FC runs this site and decides how the details are used. If you have a question, or want to see, correct or delete what we hold about you, email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
+    </div>
+    <h2>What we collect, and why</h2>
+    <div class="card table-scroll"><table>
+      <thead><tr><th>What</th><th>Why</th><th>How long we keep it</th></tr></thead>
+      <tbody>
+        <tr><td><strong>Team entries:</strong> club and team name, the manager's name, email and mobile</td><td>To run your entry, send confirmations and tournament information, and contact you on the day</td><td>Until 31 December in the year of the tournament. Team names and results stay on the site as a record</td></tr>
+        <tr><td><strong>Team sheets:</strong> each player's name, FAN number and date of birth</td><td>To check players are registered and eligible for their age group</td><td>Deleted within 14 days of the end of the tournament</td></tr>
+        <tr><td><strong>Payments:</strong> what was paid and when. We never see or store card numbers</td><td>To confirm your place and deal with refunds</td><td>Kept with the club's accounts for 6 years</td></tr>
+        <tr><td><strong>Sponsors:</strong> business name, contact name, email, phone and logo</td><td>To arrange the sponsorship and send an invoice</td><td>Kept with the club's accounts for 6 years. Your name and logo are shown publicly, as agreed</td></tr>
+        <tr><td><strong>Volunteers:</strong> name and mobile</td><td>To organise the rota and contact you on the day</td><td>Deleted within 14 days of the end of the tournament</td></tr>
+        <tr><td><strong>Problem reports:</strong> what you tell us, and your contact details if you choose to give them</td><td>To deal with the problem</td><td>Deleted within 14 days of the end of the tournament, unless it is a welfare or safeguarding matter the club must keep a record of</td></tr>
+      </tbody></table></div>
+    <h2>Who can see it</h2>
+    <div class="card">
+      <ul>
+        <li>Only the tournament organisers can see contact details, team sheets, payments and reports.</li>
+        <li>The public site shows team and club names, fixtures, scores, tables and sponsors. It never shows players' names or anyone's contact details.</li>
+        <li>Your private entry link opens your own entry and team sheet. Anyone you share it with can see and change them, so only share it with people who need it.</li>
+        <li>We do not sell details or use them for marketing.</li>
+      </ul>
+    </div>
+    <h2>The companies that help us run the site</h2>
+    <div class="card">
+      <ul>
+        <li><strong>Stripe</strong> takes card payments and sends receipts and invoices.</li>
+        <li><strong>Supabase</strong> stores the tournament data.</li>
+        <li><strong>Resend</strong> sends our emails.</li>
+        <li><strong>GitHub</strong> hosts the pages of the site.</li>
+      </ul>
+      <p class="small">They handle details only on our behalf. Some of them store or process data outside the UK, under the safeguards UK data protection law requires.</p>
+    </div>
+    <h2>Children's details</h2>
+    <div class="card">
+      <p>Players' details are given to us by their team manager, who confirms that each player's parent or carer knows. We collect no medical information through this site. If you are a parent or carer and want your child's details checked or removed, email the committee.</p>
+    </div>
+    <h2>This site on your device</h2>
+    <div class="card">
+      <p>The site does not use advertising or tracking cookies. It remembers a few things on your own device, such as your chosen team and your entry link, so you do not have to find them again. Clearing your browser's site data removes them.</p>
+    </div>
+    <h2>Your rights</h2>
+    <div class="card">
+      <p>You can ask to see, correct or delete the details we hold about you, or object to how we use them. Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>. If you are unhappy with our answer, you can complain to the Information Commissioner's Office at <a href="https://ico.org.uk" target="_blank" rel="noopener">ico.org.uk</a>.</p>
+    </div>`,
+
   refunds: (s) => { const d = (x) => new Date(x + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     const next = (x) => { const n = new Date(x + 'T12:00:00'); n.setDate(n.getDate() + 1); return n.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); };
     return `
@@ -173,7 +222,8 @@ window.LYFC_CONTENT = {
       </tbody></table></div>
     <h2>How to request a refund</h2>
     <div class="card">
-      <p>Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a> with your payment details and the reason for your request. Refunds are processed within 14 business days of the request.</p>
+      <p>The quickest way is to withdraw your team from your own entry page, using the link in your entry email. The refund is worked out from the dates above and sent straight back to the card you paid with. It usually shows on your statement within 5 to 10 working days.</p>
+      <p>If you cannot find your link, or you did not pay by card, email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a> with the reason for your request. Refunds are processed within 14 business days of the request.</p>
       <p>The £1 deduction covers the transaction fees charged to the club.</p>
     </div>
     <h2>Ineligible entries</h2>

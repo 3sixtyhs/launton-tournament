@@ -95,13 +95,14 @@
       if (t.status === 'withdrawn') acts.push(`<button data-act="restore" data-id="${t.id}">Restore</button>`);
       if (p.refund_status === 'due') acts.unshift(`<button class="primary" data-act="refunded" data-id="${t.id}">Refund paid</button>`);
       if (t.status !== 'withdrawn') acts.push(`<button class="danger" data-act="withdraw" data-id="${t.id}">Withdraw</button>`);
+      if (p.entry_token) acts.push(`<button data-act="copylink" data-id="${t.id}" data-link="https://tournament.launtonfc.co.uk/?entry=${esc(p.entry_token)}#/entry">Copy entry link</button>`);
       acts.push(`<button class="danger" data-act="delete" data-id="${t.id}">Delete</button>`);
       return `<tr>
         <td>${esc(t.age_group?.name)}</td><td><strong>${esc(t.name)}</strong><br><span class="small">${esc(t.club?.name)}</span></td>
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
         <td>${badge(t.status)}</td>
         <td>${squad[t.id] ? `<span class="badge confirmed">${squad[t.id]} ${squad[t.id] === 1 ? 'player' : 'players'}</span>` : needsSheet(t) ? '<span class="badge low">No team sheet</span>' : ''}</td>
-        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.hold_expires_at && (p.payment_status || 'unpaid') === 'unpaid' && t.status === 'pending' ? `<br><span class="small">Reserved until ${timeOf(p.hold_expires_at)}, released if not paid</span>` : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
+        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.hold_expires_at && (p.payment_status || 'unpaid') === 'unpaid' && t.status === 'pending' ? (p.offer_expires_at ? `<br><span class="badge low">Offered from waiting list</span><br><span class="small">Pay by ${esc(dayLabel(londonDate(new Date(p.hold_expires_at))))} ${timeOf(p.hold_expires_at)}, then it passes on</span>` : `<br><span class="small">Reserved until ${timeOf(p.hold_expires_at)}, released if not paid</span>`) : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
     };
     main.innerHTML = `
@@ -168,6 +169,7 @@
     main.querySelector('table.admin')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-act]'); if (!btn) return;
       const id = Number(btn.dataset.id), act = btn.dataset.act;
+      if (act === 'copylink') { try { await navigator.clipboard.writeText(btn.dataset.link); btn.textContent = 'Copied'; } catch (x) { window.prompt('Copy this link and send it to the manager:', btn.dataset.link); } setTimeout(() => { btn.textContent = 'Copy entry link'; }, 2000); return; }
       if ((act === 'delete' || act === 'withdraw') && !armed(btn)) return;
       try {
         if (act === 'paid') {
@@ -1247,12 +1249,141 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, sheets: viewSheets, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+
+  // ---------- Big screen: league tables and latest results, in the style of old TV teletext ----------
+  let screenTimer = null, screenPage = 0;
+  async function viewScreen() {
+    const [s, ags, groups, teams, matches] = await Promise.all([
+      q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('*').in('age_group_id', AGIDS)),
+      q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff'))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    fxSession = pickSession(sessions);
+    const [date, sess] = (fxSession || '|').split('|');
+    const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
+    const short = (n) => String(n || '').replace(/^Boys /i, 'B ').replace(/^Girls /i, 'G ');
+    const leagues = [];
+    sAgs.forEach((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && t.group_id); const tables = T.computeTables(ts, matches, s);
+      groups.filter((g) => g.age_group_id === a.id).forEach((g) => leagues.push({ title: `${a.name} ${g.name}`, rows: tables[g.id] || [] })); });
+    const pages = Math.max(1, Math.ceil(leagues.length / 6)); if (screenPage >= pages) screenPage = 0;
+    const shown = leagues.slice(screenPage * 6, screenPage * 6 + 6);
+    const nm = (id, ph) => teams.find((x) => x.id === id)?.name || ph || 'TBC';
+    const agIds = new Set(sAgs.map((a) => a.id));
+    const results = matches.filter((m) => agIds.has(m.age_group_id) && m.status === 'final' && m.home_score != null && m.away_score != null && !m.walkover)
+      .sort((a, b) => new Date(b.kickoff || 0) - new Date(a.kickoff || 0)).slice(0, 9);
+    const now = clock(), hh = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), ss = String(now.getSeconds()).padStart(2, '0');
+    const dayTxt = date ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
+    const league = (l) => `<section class="tt-league"><h2>${esc(l.title)}</h2>
+      <div class="tt-row tt-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>F</span><span>A</span><span>PTS</span></div>
+      ${l.rows.length ? l.rows.map((r, i) => `<div class="tt-row ${i % 2 ? 'tt-w' : 'tt-c'}"><span>${i + 1}</span><span class="tt-name">${esc(r.team_name)}</span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${r.goals_for}</span><span>${r.goals_against}</span><span>${r.points}</span></div>`).join('')
+        : '<div class="tt-row tt-w"><span></span><span class="tt-name">Draw not made yet</span></div>'}</section>`;
+    document.body.classList.add('tt-on');
+    main.innerHTML = `<div class="tt" id="tt">
+      <div class="tt-top"><span>P315 LYFC 315 &nbsp; ${esc(dayTxt)}</span><span class="tt-y">${hh}/${ss}</span></div>
+      <div class="tt-title"><span class="tt-big">Launton</span><span class="tt-sub">YOUTH FC<br>TOURNAMENT ${esc(String(s.year || ''))}</span><span class="tt-page">${sess === 'PM' ? 'AFTERNOON' : 'MORNING'}<br>${screenPage + 1}/${pages}</span></div>
+      <div class="tt-main">
+        <div class="tt-leagues">${shown.length ? shown.map(league).join('') : '<p class="tt-w">No leagues for this session yet.</p>'}</div>
+        <aside class="tt-results"><h2 class="tt-bar">LATEST RESULTS</h2>
+          ${results.length ? results.map((m, i) => `<div class="tt-res ${i % 2 ? 'tt-w' : 'tt-c'}"><span class="tt-y">${esc(m.match_code || short(ags.find((a) => a.id === m.age_group_id)?.name))}</span>
+            <span class="tt-name">${esc(nm(m.home_team_id, m.home_placeholder))}</span><b>${m.home_score}-${m.away_score}</b><span class="tt-name">${esc(nm(m.away_team_id, m.away_placeholder))}</span>
+            ${m.home_pens != null && m.away_pens != null ? `<em>${m.home_pens}-${m.away_pens} pens</em>` : ''}</div>`).join('') : '<p class="tt-w">Results appear here as scores are entered.</p>'}
+        </aside>
+      </div>
+      <div class="tt-foot"><span class="tt-r">Fixtures</span><span class="tt-g">Tables</span><span class="tt-y">Results</span><span class="tt-c">tournament.launtonfc.co.uk</span></div>
+      <div class="tt-ctl"><select id="tt-session" aria-label="Session">${sessions.map((x) => { const [d, se] = x.split('|'); return `<option value="${x}" ${x === fxSession ? 'selected' : ''}>${esc(dayLabel(d))} ${se === 'PM' ? 'afternoon' : 'morning'}</option>`; }).join('')}</select>
+        <button type="button" id="tt-full">Full screen</button><a href="#/live">Close</a></div>
+    </div>`;
+    document.getElementById('tt-session').addEventListener('change', (e) => { fxSession = e.target.value; try { sessionStorage.setItem('lyfc-admin-session', fxSession); } catch (x) { /* ignore */ } screenPage = 0; viewScreen().catch(() => {}); });
+    document.getElementById('tt-full').addEventListener('click', () => { const el = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); });
+    clearInterval(screenTimer);
+    // every 15 seconds: fetch the latest scores, and move on a page when there are more than six leagues
+    screenTimer = setInterval(() => { if (location.hash !== '#/screen') { clearInterval(screenTimer); return; } screenPage++; viewScreen().catch(() => {}); }, 15000);
+  }
+
+  // ---------- How to: a plain guide to running the tournament with this site ----------
+  async function viewHelp() {
+    const step = (t, items) => `<details class="card help-card"><summary>${t}</summary><ol>${items.map((i) => `<li>${i}</li>`).join('')}</ol></details>`;
+    main.innerHTML = `
+      <div class="no-print"><h1>How to run the tournament</h1>${notice()}
+      <p class="lede">A short guide to every job, in the order you will need them. Tap a heading to open it.</p>
+      <p><button type="button" class="btn secondary" id="help-open">Open all</button> <button type="button" class="btn" id="help-print">Print</button></p></div>
+      <h2>Before entries open</h2>
+      ${step('Set up the year', ['Go to <a href="#/tournaments">Tournaments</a> and check the right year is live. Use <strong>Create</strong> for a new year. Old years are kept.',
+        'In <a href="#/settings">Settings</a>, check the dates, game lengths, refund dates, sponsor prices and who pays refunds that cannot go back to a card.',
+        'In <a href="#/age-groups">Age groups</a>, set the day, session and number of places for each age group, and the entry fees with their deadlines.',
+        'When you are ready, tick <strong>Teams can enter on this site</strong> in Settings.'])}
+      ${step('Sponsors', ['Sponsors can buy a pitch or an age group themselves on the public Sponsors page and are emailed an invoice.',
+        'In <a href="#/sponsors">Sponsors</a> you see who has paid. If they uploaded a logo, press <strong>Approve logo</strong> to show it.',
+        'To add a sponsor who paid another way, use <strong>Add a sponsor</strong>.'])}
+      <h2>While entries are open</h2>
+      ${step('Entries and payments', ['Teams enter and pay by card on the public site. A place is only theirs once it is paid for. An unpaid entry disappears after 45 minutes.',
+        '<a href="#/entries">Entries</a> lists every team, who has paid and how. Use the filters at the top to find a team.',
+        'To add a team by hand (a Launton team, a free entry, or someone paying another way), use <strong>Add a team</strong> and choose how it is paid.',
+        'When an age group is full, new entries join the waiting list. When a place comes up, the site offers it to the next team in line and gives them 24 hours to pay. If they do not, it moves to the next team. You do not need to do anything.'])}
+      ${step('Withdrawals and refunds', ['A manager can withdraw their team from their own entry page. The refund is worked out from the refund dates and sent back to their card automatically.',
+        'You get an email each time. If a refund could not go to a card, the email says so and the refund contact is asked to pay it. Press <strong>Refund paid</strong> in Entries once that is done.',
+        'To withdraw a team yourself, use <strong>Withdraw</strong> in Entries. That does not refund anything, so arrange the refund separately.'])}
+      ${step('Team sheets', ['Each manager fills in their players from their entry page: up to 8 players, no more than 2 guests.',
+        '<a href="#/sheets">Team sheets</a> shows who has not sent one and flags any player who looks too old for the age group.',
+        'Use the button there to email only the managers who have not sent one.',
+        'Players\' details are deleted automatically 14 days after the tournament. You can delete them sooner from the same page.'])}
+      ${step('Messages to managers', ['In <a href="#/messages">Messages</a>, choose who it goes to: everyone, one session, one age group, or teams with no team sheet.',
+        'Press <strong>Send a test</strong> first to see it in the committee inbox.',
+        'The free email plan sends 100 emails a day, so send to one session or age group at a time.'])}
+      <h2>The week before</h2>
+      ${step('Groups and fixtures', ['In <a href="#/fixtures">Fixtures</a>, pick the session, then <strong>Draw the groups</strong>. You can move teams between groups before you go on.',
+        'Press <strong>Build fixtures</strong>. The site sets the pitches and times and warns you if any team plays two games in a row.',
+        'Change any game by hand if you need to. Every game has a reference, such as BU8-07.',
+        'Fixtures show on the public site as soon as they are built.'])}
+      ${step('Referees and volunteers', ['In <a href="#/volunteers">Volunteers</a>, use <strong>Set up every session at once</strong> to create the jobs.',
+        'Volunteers sign up themselves from the public Volunteer page and choose their hours. Add paid referees yourself.',
+        'The overview at the top shows the gaps across all three days. Print the rota from the same page.'])}
+      ${step('Print', ['<a href="#/scorecards">Score cards</a>: one card per game, six to a page, grouped by pitch.',
+        '<a href="#/sheets">Team sheets</a> and the volunteer rota.',
+        'Print the fixtures from the public Fixtures page as a fallback in case the signal fails.'])}
+      <h2>On the day</h2>
+      ${step('Check teams in', ['In <a href="#/checkin">Check-in</a>, tick each team as it arrives. Teams with no team sheet are flagged.',
+        'If a team has not turned up, mark it <strong>Not on site</strong>. Its opponents are given a 1-0 win and the public pages update.',
+        'If they arrive late, press <strong>Undo</strong> and their games go back to normal.'])}
+      ${step('Enter scores', ['In <a href="#/scores">Scores</a>, games are listed in kick-off order. Type the score from the referee\'s card and press <strong>Save</strong>. Tables update straight away.',
+        'If teams finish exactly level, the page tells you which teams need a penalty shoot-out. Enter the order to settle it.',
+        'When a group is finished, press <strong>Confirm tables</strong>. Only then are the knockout games filled in and shown to the public.',
+        'For knockout games that end level, enter the penalty score as well.'])}
+      ${step('Keep an eye on things', ['<a href="#/live">Live</a> shows what should be on each pitch now and which scores are overdue.',
+        '<a href="#/screen">Big screen</a> shows the league tables and latest results for a TV or projector. Press <strong>Full screen</strong>.',
+        '<a href="#/reports">Reports</a> shows problems sent in by the public, such as parking or behaviour. Mark each one in hand, then sorted.'])}
+      <h2>Afterwards</h2>
+      ${step('Close the year', ['Check every refund is marked paid in Entries.',
+        'Players\', volunteers\' and reports\' details are deleted automatically after 14 days. Results and tables stay on the site.',
+        'Next year, create the new tournament in <a href="#/tournaments">Tournaments</a>. This year stays available from the year menu.'])}
+      <h2>If something goes wrong</h2>
+      <div class="card"><ul>
+        <li><strong>No signal at the hub:</strong> carry on with the printed score cards and fixtures, and enter the scores when the signal returns.</li>
+        <li><strong>A wrong score was saved:</strong> find the game in Scores, correct it and save again.</li>
+        <li><strong>A manager has lost their entry link:</strong> find the team in Entries, press <strong>Copy entry link</strong> and send it to them. Only send it to the manager.</li>
+        <li><strong>A payment is missing:</strong> check the payment in Stripe. If it was paid, press <strong>Mark paid</strong> on the team in Entries.</li>
+        <li><strong>Anything else:</strong> the site, database and payments are listed below.</li>
+      </ul></div>
+      <h2>Where everything lives</h2>
+      <div class="card"><ul>
+        <li><strong>Public site:</strong> tournament.launtonfc.co.uk. <strong>Admin:</strong> tournament.launtonfc.co.uk/admin.html</li>
+        <li><strong>Payments:</strong> the club's Stripe account, "Launton Youth FC".</li>
+        <li><strong>Database and sign-ins:</strong> Supabase, organisation "Launton Youth FC", project "launton-tournament". New admin users are added there.</li>
+        <li><strong>Emails:</strong> Resend, account "launtonfc". They are sent from the committee address.</li>
+        <li><strong>The site's code:</strong> GitHub, repository "launton-tournament".</li>
+        <li><strong>Web address:</strong> set in the club's Wix account, under the launtonfc.co.uk domain.</li>
+      </ul><p class="small">Passwords for these are not kept on this site. Keep them somewhere the committee can get to.</p></div>`;
+    document.getElementById('help-open').addEventListener('click', () => main.querySelectorAll('details.help-card').forEach((d) => { d.open = true; }));
+    document.getElementById('help-print').addEventListener('click', () => { main.querySelectorAll('details.help-card').forEach((d) => { d.open = true; }); window.print(); });
+  }
+
+  const routes = { screen: viewScreen, help: viewHelp, entries: viewEntries, sheets: viewSheets, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
     nav.querySelectorAll('a').forEach((a) => { if (a.dataset.route === key) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
-    main.innerHTML = '<p class="loading">Loading…</p>';
+    document.body.classList.toggle('tt-on', key === 'screen');
+    if (key !== 'screen') main.innerHTML = '<p class="loading">Loading…</p>';
     try { await loadYear(); pollReports().catch(() => {}); await (routes[key] || viewEntries)(); } catch (e) { console.error(e); main.innerHTML = '<p class="error">Sorry, that page could not be loaded. Please refresh.</p>'; }
   }
   window.addEventListener('hashchange', route);

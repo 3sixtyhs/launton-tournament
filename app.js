@@ -325,7 +325,7 @@
         <label class="check"><input type="checkbox" name="terms" required> I have read the <a href="#/rules" target="_blank" rel="noopener">tournament rules</a> and the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a>.</label>
         <p class="error" id="err" hidden role="alert"></p>
         <button type="submit" class="btn" id="go">Enter and pay</button>
-        <p class="small" style="margin:8px 0 0">Next you pay by card on Stripe\'s secure page. A place is only yours once it is paid for. Waiting list teams pay nothing now.</p>
+        <p class="small" style="margin:8px 0 0">Next you pay by card on Stripe\'s secure page. A place is only yours once it is paid for. Waiting list teams pay nothing now. How we use your details: <a href="#/privacy" target="_blank" rel="noopener">privacy notice</a>.</p>
         <p class="small">We use your details only to run the tournament and contact you about your entry.</p>
       </form>`;
     const form = document.getElementById('enter'), rows = document.getElementById('teams'), err = document.getElementById('err');
@@ -404,7 +404,9 @@
     if (!error && !e && store.get('lyfc-entry') === token) { store.set('lyfc-entry', null);
       main.innerHTML = '<h1>My entry</h1><div class="card"><p><strong>This entry was not paid for in time, so the place has been released.</strong></p><p>Nothing has been charged. If you still want to play, please enter again.</p><a class="btn" href="#/enter">Enter a team</a></div>'; return; }
     if (error || !e) return bad();
-    const payBy = e.pay_by ? new Date(e.pay_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : '';
+    const payBy = !e.pay_by ? '' : e.is_offer ? new Date(e.pay_by).toLocaleString('en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })
+      : new Date(e.pay_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' });
+    const editing = viewEntry.editing ? (await db.rpc('get_entry_contact', { p_token: token })).data : null;
     const { data: sheetData } = await db.rpc('get_team_sheets', { p_token: token });
     const sheets = (sheetData || []).filter((x) => x.status === 'pending' || x.status === 'confirmed');
     const openSheet = viewEntry.openSheet || null;
@@ -432,14 +434,14 @@
           <p class="small">Up to 8 players, and no more than 2 guests. Leave any spare rows empty. ${x.born_on_or_after ? `For ${esc(x.age_group)}, players must be born on or after <strong>${esc(ukDate(x.born_on_or_after))}</strong>.` : ''} The FAN is the player's FA number, shown on their registration in Whole Game System.</p>
           ${rows.map((p, i) => playerRow(x, p, i)).join('')}
           <label class="check"><input type="checkbox" name="declared"> I confirm these players are eligible for this age group, that any guest player has their own club's permission to play, and that each player's parent or carer knows these details are being given to Launton Youth FC for the tournament.</label>
-          <p class="small">Only the tournament organisers see these details. They are deleted within 14 days of the end of the tournament.</p>
+          <p class="small">Only the tournament organisers see these details. They are deleted within 14 days of the end of the tournament. See the <a href="#/privacy" target="_blank" rel="noopener">privacy notice</a>.</p>
           <p class="error" hidden role="alert"></p>
           <div class="share-row"><button type="submit" class="btn">Save team sheet</button><button type="button" class="btn secondary" data-sheet-cancel>Cancel</button></div>
           <p class="small" style="margin:0">Players' details are seen only by the tournament organisers. We use them to check eligibility and run the tournament, and delete them after it.</p>
         </form></div>`; };
     store.set('lyfc-entry', token);
     const link = location.origin + location.pathname + '?entry=' + token + '#/entry';
-    const state = (t) => t.status === 'confirmed' ? '<span class="badge open">Confirmed</span>' : t.status === 'waiting_list' ? '<span class="badge low">Waiting list</span>' : t.status === 'withdrawn' ? '<span class="badge full">Withdrawn</span>'
+    const state = (t) => t.status === 'confirmed' ? '<span class="badge open">Confirmed</span>' : t.status === 'waiting_list' ? '<span class="badge low">Waiting list</span>' : t.status === 'withdrawn' ? `<span class="badge full">Withdrawn</span>${t.refund_status === 'paid' ? ` <span class="small">${esc(fmtMoney(t.refund_due_pence || 0))} refunded</span>` : t.refund_status === 'due' ? ` <span class="small">${esc(fmtMoney(t.refund_due_pence || 0))} refund on its way</span>` : ''}`
       : t.payment_status === 'paid' ? '<span class="badge open">Paid</span>' : '<span class="badge low">Not confirmed, payment due</span>';
     const unpaid = e.teams.filter((t) => t.status === 'pending' && t.payment_status === 'unpaid');
     const waitingForStripe = backFromStripe && unpaid.length;
@@ -449,13 +451,13 @@
       ${backFromStripe && !unpaid.length ? '<p class="notice" role="status"><strong>Payment received. Thank you.</strong> Your places are confirmed and Stripe has emailed your receipt.</p>' : ''}
       ${waitingForStripe ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>' : ''}
       <div class="card"><table><thead><tr><th>Team</th><th>Age group</th><th>When</th><th>Status</th></tr></thead>
-        <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link" data-withdraw="${t.team_id}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
-      ${viewEntry.withdrawn ? `<p class="notice" role="status"><strong>${esc(viewEntry.withdrawn.team)} has been withdrawn.</strong> ${viewEntry.withdrawn.refund ? `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.` : 'There is no refund to pay.'} We have emailed you a confirmation.</p>` : ''}
+        <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong>${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link plain-link" data-rename="${t.team_id}" data-name="${esc(t.name)}">Rename</button>` : ''}</td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link" data-withdraw="${t.team_id}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${viewEntry.withdrawn ? `<p class="notice" role="status"><strong>${esc(viewEntry.withdrawn.team)} has been withdrawn.</strong> ${viewEntry.withdrawn.refund ? (viewEntry.withdrawn.card ? `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} has been sent back to the card you paid with. It usually shows within 5 to 10 working days.` : `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.`) : 'There is no refund to pay.'} We have emailed you a confirmation.</p>` : ''}
       ${wdTerms ? (wdTerms.can_withdraw ? `<form class="card withdraw-card" id="withdraw-form" novalidate>
           <h3>Withdraw ${esc(wdTerms.team)} from the tournament?</h3>
           <p>This gives up your place in ${esc(wdTerms.age_group)} and cannot be undone from this page. The organisers are told straight away.</p>
           <p><strong>${wdTerms.paid_pence === 0 ? 'Nothing has been paid for this team, so there is no refund.'
-            : wdTerms.refund_pence > 0 ? `Refund: ${esc(fmtMoney(wdTerms.refund_pence))}.</strong> That is ${wdTerms.percent === 100 ? 'the full' : 'half of the'} ${esc(fmtMoney(wdTerms.paid_pence))} you paid, less the £1 transaction fee. It is paid by bank transfer within 14 business days, and our treasurer will contact you for your bank details.<strong>`
+            : wdTerms.refund_pence > 0 ? `Refund: ${esc(fmtMoney(wdTerms.refund_pence))}.</strong> That is ${wdTerms.percent === 100 ? 'the full' : 'half of the'} ${esc(fmtMoney(wdTerms.paid_pence))} you paid, less the £1 transaction fee. ${wdTerms.by_card ? 'It goes back to the card you paid with straight away, and usually shows on your statement within 5 to 10 working days.' : 'It is paid by bank transfer within 14 business days, and our treasurer will contact you for your bank details.'}<strong>`
             : `No refund is due.</strong> Under the refund policy the refund period for this tournament has ended.<strong>`}</strong></p>
           <p class="small">See the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a> for the dates.</p>
           <div class="field"><label>Reason (optional)<textarea name="reason" rows="2" maxlength="500"></textarea></label></div>
@@ -464,27 +466,63 @@
           <div class="share-row"><button type="submit" class="btn danger-btn">Withdraw team</button><button type="button" class="btn secondary" data-withdraw-cancel>Keep my place</button></div>
         </form>` : `<div class="card withdraw-card"><p>${esc(wdTerms.why || 'This team cannot be withdrawn here.')}</p><button type="button" class="btn secondary" data-withdraw-cancel>Close</button></div>`) : ''}
       ${unpaid.length && !waitingForStripe ? `<div class="card pay-card"><h3>Amount due: ${esc(fmtMoney(e.total_due_pence))}</h3>
-          <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. <strong>Your ${unpaid.length === 1 ? 'place is' : 'places are'} not confirmed until you pay.</strong> ${payBy ? `${unpaid.length === 1 ? 'It is' : 'They are'} reserved for you until ${esc(payBy)}. After that ${unpaid.length === 1 ? 'it is' : 'they are'} released and you would need to enter again.` : ''}</p>
+          <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. ${e.is_offer ? '<strong>A place has come up from the waiting list.</strong> ' : ''}<strong>Your ${unpaid.length === 1 ? 'place is' : 'places are'} not confirmed until you pay.</strong> ${payBy && e.is_offer ? `The offer is open until ${esc(payBy)}. After that the place goes to the next team on the waiting list.` : payBy ? `${unpaid.length === 1 ? 'It is' : 'They are'} reserved for you until ${esc(payBy)}. After that ${unpaid.length === 1 ? 'it is' : 'they are'} released and you would need to enter again.` : ''}</p>
           ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
             : '<p>Online entry has closed, so please email the committee about payment.</p>'}</div>` : ''}
       ${e.teams.some((t) => t.status === 'waiting_list') ? '<p class="small">Waiting list teams have nothing to pay now. We will be in touch if a place comes up.</p>' : ''}
       ${sheets.length ? `<h2>Team sheets</h2><p class="small">Each team needs a team sheet before the tournament. You can change it up to the day your team plays.</p>${viewEntry.sheetSaved ? '<p class="notice" role="status">Team sheet saved. Thank you.</p>' : ''}${sheets.map(sheetCard).join('')}` : ''}
+      ${viewEntry.detailsSaved ? '<p class="notice" role="status">Your details have been updated.</p>' : ''}
+      ${editing ? `<form class="card form" id="details-form" novalidate><h3>Change my details</h3>
+          <p class="small">These are the details the organisers use to contact you about this entry. Emails about the entry go to this address.</p>
+          <div class="grid cols-2">
+            <div class="field"><label>Manager's name<input name="manager" required maxlength="80" value="${esc(editing.manager_name || '')}" autocomplete="name"></label></div>
+            <div class="field"><label>Email<input name="email" type="email" required maxlength="120" value="${esc(editing.email || '')}" autocomplete="email"></label></div>
+            <div class="field"><label>Mobile<input name="mobile" type="tel" required maxlength="20" value="${esc(editing.mobile || '')}" autocomplete="tel"></label></div>
+          </div>
+          <p class="error" hidden role="alert"></p>
+          <div class="share-row"><button type="submit" class="btn">Save my details</button><button type="button" class="btn secondary" data-details-cancel>Cancel</button></div>
+        </form>` : '<p><button type="button" class="btn secondary" data-details-open>Change my contact details</button></p>'}
       <div class="card"><h3>Keep this link</h3><p class="small">We have also emailed it to you. It brings you back to this page to pay or check your entry. Anyone with the link can see this page, so only share it with people who need it.</p>
         <p class="small" style="overflow-wrap:anywhere"><a href="${esc(link)}">${esc(link)}</a></p><button type="button" class="btn secondary" id="copy-entry">Copy link</button></div>
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
     const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
-    viewEntry.sheetSaved = false; viewEntry.withdrawn = null;
+    viewEntry.sheetSaved = false; viewEntry.withdrawn = null; viewEntry.detailsSaved = false;
     main.onclick = (ev) => {
       const open = ev.target.closest('[data-sheet]'), cancel = ev.target.closest('[data-sheet-cancel]');
       const wdOpen = ev.target.closest('[data-withdraw]'), wdCancel = ev.target.closest('[data-withdraw-cancel]');
       if (wdOpen) { viewEntry.withdraw = Number(wdOpen.dataset.withdraw); viewEntry().then(() => main.querySelector('.withdraw-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
       if (wdCancel) { viewEntry.withdraw = null; viewEntry(); }
+      if (ev.target.closest('[data-details-open]')) { viewEntry.editing = true; viewEntry().then(() => document.getElementById('details-form')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+      if (ev.target.closest('[data-details-cancel]')) { viewEntry.editing = false; viewEntry(); }
+      const rn = ev.target.closest('[data-rename]');
+      if (rn) { const td = rn.closest('td');
+        td.innerHTML = `<form class="rename-form" data-team="${rn.dataset.rename}"><input name="name" required maxlength="80" value="${esc(rn.dataset.name)}" aria-label="Team name"><button type="submit" class="btn">Save</button><button type="button" class="btn secondary" data-rename-cancel>Cancel</button><p class="error" hidden role="alert"></p></form>`;
+        td.querySelector('input').focus(); }
+      if (ev.target.closest('[data-rename-cancel]')) viewEntry();
       if (open) { viewEntry.openSheet = Number(open.dataset.sheet); viewEntry().then(() => main.querySelector('.sheet-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
       if (cancel) { viewEntry.openSheet = null; viewEntry(); }
     };
     main.onchange = (ev) => { if (ev.target.name === 'is_guest') { const club = ev.target.closest('.player-row').querySelector('.pr-club'); club.hidden = !ev.target.checked; } };
     main.onsubmit = async (ev) => {
+      const df = ev.target.closest('#details-form');
+      if (df) {
+        ev.preventDefault();
+        const derr = df.querySelector('.error'); derr.hidden = true;
+        if (!df.checkValidity()) { df.reportValidity(); return; }
+        const fd = new FormData(df);
+        const { error: e3 } = await db.rpc('update_entry', { p_token: token, p_manager: fd.get('manager'), p_email: fd.get('email'), p_mobile: fd.get('mobile') });
+        if (e3) { derr.textContent = e3.code === 'P0001' ? e3.message : 'Sorry, that did not save. Please try again.'; derr.hidden = false; return; }
+        viewEntry.editing = false; viewEntry.detailsSaved = true; await viewEntry(); return;
+      }
+      const rf = ev.target.closest('.rename-form');
+      if (rf) {
+        ev.preventDefault();
+        const rerr = rf.querySelector('.error'); rerr.hidden = true;
+        const { error: e4 } = await db.rpc('rename_team', { p_token: token, p_team_id: Number(rf.dataset.team), p_name: rf.querySelector('[name=name]').value });
+        if (e4) { rerr.textContent = e4.code === 'P0001' ? e4.message : 'Sorry, that did not save. Please try again.'; rerr.hidden = false; return; }
+        delete cache.teams; await viewEntry(); return;
+      }
       const wf = ev.target.closest('#withdraw-form');
       if (wf) {
         ev.preventDefault();
@@ -496,7 +534,7 @@
           out = await res.json().catch(() => ({})); okRes = res.ok && out.withdrawn; } catch (x) { /* handled below */ }
         if (!okRes) { werr.textContent = out.error || 'Sorry, that did not work. Please email committee@launtonfc.co.uk.'; werr.hidden = false; wbtn.disabled = false; wbtn.textContent = 'Withdraw team'; return; }
         delete cache.teams;
-        const done = { team: wdTerms.team, refund: out.refund_pence };
+        const done = { team: wdTerms.team, refund: out.refund_pence, card: !!out.refunded_to_card };
         viewEntry.withdraw = null; viewEntry.withdrawn = done; await viewEntry();
         main.querySelector('.notice')?.scrollIntoView({ block: 'center' });
         return;
@@ -860,9 +898,10 @@
   // ---------- Rules and refunds ----------
   async function viewRules() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.rules(s); }
   async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
+  async function viewPrivacy() { main.innerHTML = window.LYFC_CONTENT.privacy; }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], entry: ['enter', () => viewEntry()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], entry: ['enter', () => viewEntry()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds], privacy: ['privacy', viewPrivacy] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];

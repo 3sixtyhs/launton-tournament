@@ -258,3 +258,9 @@ textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var
 .btn.danger-btn { background: var(--bad); }
 
 ul.avail li button.link { font-size: 0.85rem; padding: 0; margin: 0 0 0 6px; font-weight: 600; color: inherit; }
+
+button.link.plain-link { color: inherit; font-weight: 400; }
+.rename-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rename-form input { flex: 1 1 160px; min-width: 0; }
+.rename-form .btn { padding: 8px 12px; }
+.rename-form .error { flex-basis: 100%; margin: 0; }
