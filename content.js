@@ -170,7 +170,7 @@ window.LYFC_CONTENT = {
       <thead><tr><th>What</th><th>Why</th><th>How long we keep it</th></tr></thead>
       <tbody>
         <tr><td><strong>Team entries:</strong> club and team name, the manager's name, email and mobile</td><td>To run your entry, send confirmations and tournament information, and contact you on the day</td><td>Until after the following year's tournament, so we can invite you to enter again. Team names and results stay on the site as a record</td></tr>
-        <tr><td><strong>Team sheets:</strong> each player's name, FAN number and date of birth</td><td>To check players are registered and eligible for their age group</td><td>Deleted within 14 days of the end of the tournament</td></tr>
+        <tr><td><strong>Team sheets:</strong> each player's name and date of birth, and their FAN number if given</td><td>To check players are registered and eligible for their age group</td><td>Deleted within 14 days of the end of the tournament</td></tr>
         <tr><td><strong>Payments:</strong> what was paid and when. We never see or store card numbers</td><td>To confirm your place and deal with refunds</td><td>Kept with the club's accounts for 6 years</td></tr>
         <tr><td><strong>Sponsors:</strong> business name, contact name, email, phone and logo</td><td>To arrange the sponsorship and send an invoice</td><td>Kept with the club's accounts for 6 years. Your name and logo are shown publicly, as agreed</td></tr>
         <tr><td><strong>Volunteers:</strong> name and mobile</td><td>To organise the rota and contact you on the day</td><td>Deleted within 14 days of the end of the tournament</td></tr>

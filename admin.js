@@ -918,7 +918,7 @@
           <p class="small" style="margin:6px 0 0">Sent in ${w.sheet_submitted_at ? esc(dayLabel(londonDate(new Date(w.sheet_submitted_at)))) + ' at ' + timeOf(w.sheet_submitted_at) : ''}</p>` : ''}</div>`; };
     main.innerHTML = `
       <div class="no-print"><h1>Team sheets</h1>${notice()}
-      <p class="lede">Managers fill in a team sheet from their own entry page: up to 8 players and no more than 2 guests, with each player's name, FAN number and date of birth. Teams without one are flagged here, on the Entries list and at check-in. Dates of birth are checked against the age group.</p>
+      <p class="lede">Managers fill in a team sheet from their own entry page: up to 8 players and no more than 2 guests, with each player's name and date of birth, and their FAN number if they have it. Teams without one are flagged here, on the Entries list and at check-in. Dates of birth are checked against the age group.</p>
       <div class="ci-stats"><span class="stat"><b>${teams.length - missing.length}</b> of ${teams.length} team sheets in</span><span class="stat ${missing.length ? 'bad' : ''}"><b>${missing.length}</b> missing</span><span class="stat ${problems.length ? 'bad' : ''}"><b>${problems.length}</b> with a player too old</span>
         <span class="stat">Show <select id="sheet-filter" style="min-height:32px;margin-left:6px"><option value="all" ${sheetFilter === 'all' ? 'selected' : ''}>all teams</option><option value="missing" ${sheetFilter === 'missing' ? 'selected' : ''}>missing only</option><option value="problems" ${sheetFilter === 'problems' ? 'selected' : ''}>age problems only</option></select></span>
         <button type="button" class="btn" id="sheet-print">Print</button></div>
@@ -940,7 +940,7 @@
       try { const n = await q(db.rpc('delete_player_details', { p_tournament_id: TID })); flash = `${n} players' details deleted. This cannot be undone.`; await viewSheets(); } catch (err) { fail(err); }
     });
     document.getElementById('sheet-remind')?.addEventListener('click', () => { msgPreset = { scope: 'nosheet', subject: 'Please send in your team sheet for the Launton tournament',
-      message: 'Hello,\n\nWe do not have a team sheet yet for your team in the Launton Youth FC tournament.\n\nPlease open your entry page using the link in your entry email and fill it in: up to 8 players, with each player\'s name, FAN number and date of birth. No more than 2 can be guest players.\n\nIf you cannot find the link, reply to this email and we will send it again.\n\nThank you.' }; });
+      message: 'Hello,\n\nWe do not have a team sheet yet for your team in the Launton Youth FC tournament.\n\nPlease open your entry page using the link in your entry email and fill it in: up to 8 players, with each player\'s name and date of birth, and their FAN number if you have it. No more than 2 can be guest players.\n\nIf you cannot find the link, reply to this email and we will send it again.\n\nThank you.' }; });
   }
   let msgPreset = null;
 

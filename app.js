@@ -435,7 +435,7 @@
     const tooOld = (x, dob) => x.born_on_or_after && dob && dob < x.born_on_or_after;
     const playerRow = (x, p, i) => `<div class="player-row"><span class="pr-no">${i + 1}</span>
         <div class="field"><label>Player's name<input name="full_name" maxlength="80" value="${esc(p.full_name || '')}" autocomplete="off"></label></div>
-        <div class="field"><label>FAN number<input name="fan" inputmode="numeric" maxlength="12" value="${esc(p.fan || '')}" autocomplete="off"></label></div>
+        <div class="field"><label>FAN number (if known)<input name="fan" inputmode="numeric" maxlength="12" value="${esc(p.fan || '')}" autocomplete="off"></label></div>
         <div class="field"><label>Date of birth<input name="dob" type="date" value="${esc(p.dob || '')}"></label></div>
         <div class="field pr-shirt"><label>Shirt no.<input name="shirt_number" inputmode="numeric" maxlength="2" value="${p.shirt_number ?? ''}" autocomplete="off"></label></div>
         <label class="check pr-guest"><input type="checkbox" name="is_guest" ${p.is_guest ? 'checked' : ''}> Guest player</label>
@@ -578,8 +578,8 @@
         shirt_number: r.querySelector('[name=shirt_number]').value.trim(), is_guest: r.querySelector('[name=is_guest]').checked, guest_club: r.querySelector('[name=guest_club]').value.trim() }))
         .filter((p) => p.full_name || p.fan || p.dob);
       if (!players.length) return say('Please add at least one player.');
-      const half = players.find((p) => !p.full_name || !p.fan || !p.dob);
-      if (half) return say(`Please give a name, FAN number and date of birth for ${half.full_name || 'every player'}.`);
+      const half = players.find((p) => !p.full_name || !p.dob);
+      if (half) return say(`Please give a name and date of birth for ${half.full_name || 'every player'}.`);
       if (players.filter((p) => p.is_guest).length > 2) return say('A team can have no more than 2 guest players.');
       if (!form.querySelector('[name=declared]').checked) return say('Please tick the declaration before saving.');
       btn.disabled = true;
