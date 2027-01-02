@@ -93,6 +93,7 @@
       if (t.status === 'confirmed' && p.payment_status === 'unpaid') acts.push(`<button class="primary" data-act="paid" data-id="${t.id}">Mark paid</button>`);
       if (t.status === 'waiting_list') acts.push(`<button data-act="offer" data-id="${t.id}">Give a place</button>`);
       if (t.status === 'withdrawn') acts.push(`<button data-act="restore" data-id="${t.id}">Restore</button>`);
+      if (p.refund_status === 'due') acts.unshift(`<button class="primary" data-act="refunded" data-id="${t.id}">Refund paid</button>`);
       if (t.status !== 'withdrawn') acts.push(`<button class="danger" data-act="withdraw" data-id="${t.id}">Withdraw</button>`);
       acts.push(`<button class="danger" data-act="delete" data-id="${t.id}">Delete</button>`);
       return `<tr>
@@ -100,7 +101,7 @@
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
         <td>${badge(t.status)}</td>
         <td>${squad[t.id] ? `<span class="badge confirmed">${squad[t.id]} ${squad[t.id] === 1 ? 'player' : 'players'}</span>` : needsSheet(t) ? '<span class="badge low">No team sheet</span>' : ''}</td>
-        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}</td>
+        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
     };
     main.innerHTML = `
@@ -176,6 +177,7 @@
           await q(db.from('team_private').upsert({ team_id: id, payment_status: 'free', payment_source: 'free', amount_paid_pence: 0 }));
           await q(db.from('teams').update({ status: 'confirmed' }).eq('id', id)); flash = 'Confirmed as a free entry.';
         } else if (act === 'offer') { await q(db.from('teams').update({ status: 'pending' }).eq('id', id)); flash = 'Place given. The team is now awaiting payment.';
+        } else if (act === 'refunded') { if (!armed(e.target.closest('button'))) return; await q(db.from('team_private').update({ refund_status: 'paid', payment_status: 'refunded' }).eq('team_id', id)); flash = 'Marked as refunded.';
         } else if (act === 'restore') { await q(db.from('teams').update({ status: 'pending' }).eq('id', id)); flash = 'Team restored as awaiting payment.';
         } else if (act === 'withdraw') { await q(db.from('teams').update({ status: 'withdrawn', group_id: null }).eq('id', id)); flash = 'Team withdrawn. Its place is free again.';
         } else if (act === 'delete') { await q(db.from('teams').delete().eq('id', id)); flash = 'Team deleted.'; }
@@ -1204,11 +1206,12 @@
         <div class="grid-form">${num('points_win', 'Win')}${num('points_score_draw', 'Scoring draw')}${num('points_draw', 'Goalless draw')}</div>
         <h3>Sponsorship</h3>
         <div class="field"><label>Sponsor form link<input name="sponsor_form_url" type="url" value="${esc(s.sponsor_form_url || '')}"></label></div>
+        <div class="field"><label>Refunds are paid by (email)<input name="refund_email" type="email" value="${esc(s.refund_email || '')}" placeholder="The person who makes refund bank transfers"></label></div>
         <button class="btn" type="submit">Save settings</button>
       </form>`;
     document.getElementById('set').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const fd = new FormData(e.target), patch = { name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
+      const fd = new FormData(e.target), patch = { refund_email: (fd.get('refund_email') || '').trim() || null, name: fd.get('name').trim(), venue: fd.get('venue').trim(), refund_full_until: fd.get('refund_full_until') || null, refund_half_until: fd.get('refund_half_until') || null, signup_open: fd.get('signup_open') === 'on', external_signup_url: fd.get('external_signup_url') || null, sponsor_form_url: fd.get('sponsor_form_url') || null };
       ['group_match_mins', 'knockout_match_mins', 'gap_mins', 'gap_before_semis_mins', 'gap_before_finals_mins', 'points_win', 'points_score_draw', 'points_draw'].forEach((k) => { patch[k] = Number(fd.get(k)); });
       try { await q(db.from('tournaments').update(patch).eq('id', TID)); flash = 'Settings saved.'; await viewSettings(); } catch (err) { fail(err); }
     });

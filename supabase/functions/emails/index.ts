@@ -122,6 +122,48 @@ Deno.serve(async (req) => {
     return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
   }
 
+  // ---- A manager withdraws a team: the team is removed, then the committee, the treasurer and the manager are told
+  if (body.action === 'withdraw') {
+    if (!UUID.test(String(body.token ?? '')) || !Number.isInteger(Number(body.team_id))) return reply({ error: 'Entry not found.' }, 400);
+    const { data: w, error } = await db.rpc('withdraw_team', { p_token: body.token, p_team_id: Number(body.team_id), p_reason: String(body.reason ?? '') });
+    if (error) return reply({ error: error.code === 'P0001' ? error.message : 'Sorry, the team could not be withdrawn. Please email the committee.' }, 400);
+    const refund = Number(w.refund_pence ?? 0), paid = Number(w.paid_pence ?? 0), pct = Number(w.percent ?? 0);
+    const sum = refund ? `${money(refund)} (${pct === 100 ? 'the full' : 'half of the'} ${money(paid)} paid${pct === 100 ? '' : `, which is ${money(Math.round(paid * pct / 100))}`}, less the £1 transaction fee)` : '';
+    const why = paid === 0 ? 'Nothing had been paid for this team, so there is no refund.' : refund ? `Refund due: ${sum}.` : `No refund is due under the refund policy: the team paid ${money(paid)}, and the refund period ended on ${w.refund_half_until ? day(w.refund_half_until) : 'the published date'}.`;
+    const facts = [`<strong>Team:</strong> ${esc(w.team)}, ${esc(w.age_group)} (${esc(when(w))})`, `<strong>Manager:</strong> ${esc(w.manager_name)}, <a href="mailto:${esc(w.email)}">${esc(w.email)}</a>, ${esc(w.mobile)}`,
+      `<strong>Withdrawn:</strong> ${esc(new Date().toLocaleString('en-GB', { timeZone: 'Europe/London', dateStyle: 'full', timeStyle: 'short' }))}`,
+      `<strong>Paid:</strong> ${paid ? `${esc(money(paid))} by ${esc(w.payment_source === 'stripe' ? 'card through Stripe' : (w.payment_source ?? 'unknown'))}${w.paid_at ? ' on ' + esc(day(String(w.paid_at).slice(0, 10))) : ''}` : 'nothing'}`,
+      ...(w.reason ? [`<strong>Reason given:</strong> ${esc(w.reason)}`] : [])];
+    const factsText = [`Team: ${w.team}, ${w.age_group} (${when(w)})`, `Manager: ${w.manager_name}, ${w.email}, ${w.mobile}`, `Paid: ${paid ? money(paid) : 'nothing'}`, ...(w.reason ? [`Reason given: ${w.reason}`] : [])];
+    const msgs: { to: string; subject: string; html: string; text: string }[] = [];
+    // the committee
+    msgs.push({ to: REPLY_TO, subject: `Withdrawn: ${w.team}, ${w.age_group}`,
+      html: layout('A team has withdrawn', `<p>${esc(w.manager_name)} has withdrawn this team from the ${esc(w.tournament)} using their entry page. The place has been released.</p>${list(facts)}
+        <p><strong>${esc(why)}</strong>${refund && w.refund_email ? ` ${esc(w.refund_email)} has been asked to pay it by bank transfer.` : ''}</p>
+        ${w.in_fixtures ? '<p><strong>This team was already in a group.</strong> Its fixtures are still in place, so the group and fixtures need redoing, or its games marking as not played.</p>' : ''}
+        ${w.status === 'waiting_list' ? '' : '<p>If there is a waiting list for this age group, the place can now be offered to the next team from the Entries page.</p>'}`, FOOT),
+      text: [`${w.manager_name} has withdrawn this team from the ${w.tournament}. The place has been released.`, '', ...factsText, '', why, w.in_fixtures ? 'This team was already in a group, so the fixtures need attention.' : ''].join('\n') });
+    // the person who pays refunds
+    if (refund && w.refund_email) msgs.push({ to: String(w.refund_email), subject: `Refund to pay: ${money(refund)} to ${w.manager_name} (${w.team})`,
+      html: layout(`Please refund ${money(refund)}`, `<p>Hello,</p><p>A team has withdrawn from the ${esc(w.tournament)} and is due a refund under the refund policy. Please could you pay it by bank transfer.</p>
+        <p style="font-size:18px;"><strong>Amount to refund: ${esc(money(refund))}</strong></p>
+        <p>That is ${pct === 100 ? 'the full' : '50% of the'} ${esc(money(paid))} they paid${pct === 100 ? '' : ` (${esc(money(Math.round(paid * pct / 100)))})`}, less the £1 transaction fee.</p>${list(facts)}
+        <p>We do not hold their bank details. Please contact ${esc(firstName(w.manager_name))} on the email or mobile above to get them. We have told them to expect to hear from you, and that refunds are paid within 14 business days.</p>
+        <p>Once it is paid, please let the committee know so the entry can be marked as refunded.</p><p>Thank you,<br>Launton Youth FC Tournament</p>`, FOOT),
+      text: [`A team has withdrawn from the ${w.tournament} and is due a refund. Please pay it by bank transfer.`, '', `Amount to refund: ${money(refund)} (${pct}% of ${money(paid)}, less the £1 transaction fee)`, '', ...factsText, '',
+        `We do not hold their bank details. Please contact ${firstName(w.manager_name)} to get them. Refunds are paid within 14 business days.`, 'Once it is paid, please let the committee know so the entry can be marked as refunded.'].join('\n') });
+    // the manager
+    if (w.email) msgs.push({ to: String(w.email), subject: `${w.team} has been withdrawn from the Launton tournament`,
+      html: layout('Your team has been withdrawn', `<p>Hi ${esc(firstName(w.manager_name))},</p><p>We have withdrawn <strong>${esc(w.team)}</strong> (${esc(w.age_group)}) from the ${esc(w.tournament)}, as you asked. Your place has been released.</p>
+        <p>${refund ? `<strong>Your refund is ${esc(sum)}.</strong> It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details, so please do not send them by replying to this email.` : esc(why)}</p>
+        <p>The refund policy is on the <a href="${SITE}#/refunds">website</a>. If this was a mistake, reply to this email as soon as you can.</p><p>Launton Youth FC</p>`, FOOT),
+      text: [`Hi ${firstName(w.manager_name)},`, '', `We have withdrawn ${w.team} (${w.age_group}) from the ${w.tournament}, as you asked. Your place has been released.`, '',
+        refund ? `Your refund is ${sum}. It will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.` : why, '', `Refund policy: ${SITE}#/refunds`, 'If this was a mistake, reply to this email as soon as you can.', '', 'Launton Youth FC'].join('\n') });
+    const out = await send(msgs);
+    await db.from('email_log').insert({ tournament_id: Number(w.tournament_id), kind: 'withdrawal', subject: `Withdrawn: ${w.team}, ${w.age_group}`, audience: 'Committee, treasurer and manager', recipients: out.sent, failed: out.failed, sent_by: 'website' });
+    return reply({ withdrawn: true, refund_pence: refund, emails_sent: out.sent, emails_failed: out.failed });
+  }
+
   // ---- A message from the organisers to managers: signed-in admins only
   if (body.action === 'broadcast') {
     const asUser = createClient(Deno.env.get('SUPABASE_URL')!, req.headers.get('apikey') ?? '', { global: { headers: { Authorization: `Bearer ${bearer}` } } });

@@ -395,6 +395,9 @@
     const { data: sheetData } = await db.rpc('get_team_sheets', { p_token: token });
     const sheets = (sheetData || []).filter((x) => x.status === 'pending' || x.status === 'confirmed');
     const openSheet = viewEntry.openSheet || null;
+    // withdrawing: the terms come from the server, worked out from the refund policy
+    const wd = viewEntry.withdraw || null;
+    const wdTerms = wd ? (await db.rpc('withdrawal_terms', { p_token: token, p_team_id: wd })).data : null;
     const ukDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
     const tooOld = (x, dob) => x.born_on_or_after && dob && dob < x.born_on_or_after;
     const playerRow = (x, p, i) => `<div class="player-row"><span class="pr-no">${i + 1}</span>
@@ -432,7 +435,20 @@
       ${backFromStripe && !unpaid.length ? '<p class="notice" role="status"><strong>Payment received. Thank you.</strong> Your places are confirmed and Stripe has emailed your receipt.</p>' : ''}
       ${waitingForStripe ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>' : ''}
       <div class="card"><table><thead><tr><th>Team</th><th>Age group</th><th>When</th><th>Status</th></tr></thead>
-        <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}</td></tr>`).join('')}</tbody></table></div>
+        <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link" data-withdraw="${t.team_id}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      ${viewEntry.withdrawn ? `<p class="notice" role="status"><strong>${esc(viewEntry.withdrawn.team)} has been withdrawn.</strong> ${viewEntry.withdrawn.refund ? `Your refund of ${esc(fmtMoney(viewEntry.withdrawn.refund))} will be paid by bank transfer within 14 business days. Our treasurer will contact you for your bank details.` : 'There is no refund to pay.'} We have emailed you a confirmation.</p>` : ''}
+      ${wdTerms ? (wdTerms.can_withdraw ? `<form class="card withdraw-card" id="withdraw-form" novalidate>
+          <h3>Withdraw ${esc(wdTerms.team)} from the tournament?</h3>
+          <p>This gives up your place in ${esc(wdTerms.age_group)} and cannot be undone from this page. The organisers are told straight away.</p>
+          <p><strong>${wdTerms.paid_pence === 0 ? 'Nothing has been paid for this team, so there is no refund.'
+            : wdTerms.refund_pence > 0 ? `Refund: ${esc(fmtMoney(wdTerms.refund_pence))}.</strong> That is ${wdTerms.percent === 100 ? 'the full' : 'half of the'} ${esc(fmtMoney(wdTerms.paid_pence))} you paid, less the £1 transaction fee. It is paid by bank transfer within 14 business days, and our treasurer will contact you for your bank details.<strong>`
+            : `No refund is due.</strong> Under the refund policy the refund period for this tournament has ended.<strong>`}</strong></p>
+          <p class="small">See the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a> for the dates.</p>
+          <div class="field"><label>Reason (optional)<textarea name="reason" rows="2" maxlength="500"></textarea></label></div>
+          <label class="check"><input type="checkbox" name="sure"> Yes, withdraw ${esc(wdTerms.team)}</label>
+          <p class="error" hidden role="alert"></p>
+          <div class="share-row"><button type="submit" class="btn danger-btn">Withdraw team</button><button type="button" class="btn secondary" data-withdraw-cancel>Keep my place</button></div>
+        </form>` : `<div class="card withdraw-card"><p>${esc(wdTerms.why || 'This team cannot be withdrawn here.')}</p><button type="button" class="btn secondary" data-withdraw-cancel>Close</button></div>`) : ''}
       ${unpaid.length && !waitingForStripe ? `<div class="card pay-card"><h3>Amount due: ${esc(fmtMoney(e.total_due_pence))}</h3>
           <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. Your ${unpaid.length === 1 ? 'place is' : 'places are'} held, and confirmed as soon as payment is received.</p>
           ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
@@ -444,14 +460,33 @@
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
     const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
-    viewEntry.sheetSaved = false;
+    viewEntry.sheetSaved = false; viewEntry.withdrawn = null;
     main.onclick = (ev) => {
       const open = ev.target.closest('[data-sheet]'), cancel = ev.target.closest('[data-sheet-cancel]');
+      const wdOpen = ev.target.closest('[data-withdraw]'), wdCancel = ev.target.closest('[data-withdraw-cancel]');
+      if (wdOpen) { viewEntry.withdraw = Number(wdOpen.dataset.withdraw); viewEntry().then(() => main.querySelector('.withdraw-card')?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+      if (wdCancel) { viewEntry.withdraw = null; viewEntry(); }
       if (open) { viewEntry.openSheet = Number(open.dataset.sheet); viewEntry().then(() => main.querySelector('.sheet-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
       if (cancel) { viewEntry.openSheet = null; viewEntry(); }
     };
     main.onchange = (ev) => { if (ev.target.name === 'is_guest') { const club = ev.target.closest('.player-row').querySelector('.pr-club'); club.hidden = !ev.target.checked; } };
     main.onsubmit = async (ev) => {
+      const wf = ev.target.closest('#withdraw-form');
+      if (wf) {
+        ev.preventDefault();
+        const werr = wf.querySelector('.error'), wbtn = wf.querySelector('button[type=submit]'); werr.hidden = true;
+        if (!wf.querySelector('[name=sure]').checked) { werr.textContent = 'Please tick the box to confirm you want to withdraw.'; werr.hidden = false; return; }
+        wbtn.disabled = true; wbtn.textContent = 'Withdrawing…';
+        let out = {}; let okRes = false;
+        try { const res = await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'withdraw', token, team_id: viewEntry.withdraw, reason: wf.querySelector('[name=reason]').value }) });
+          out = await res.json().catch(() => ({})); okRes = res.ok && out.withdrawn; } catch (x) { /* handled below */ }
+        if (!okRes) { werr.textContent = out.error || 'Sorry, that did not work. Please email committee@launtonfc.co.uk.'; werr.hidden = false; wbtn.disabled = false; wbtn.textContent = 'Withdraw team'; return; }
+        delete cache.teams;
+        const done = { team: wdTerms.team, refund: out.refund_pence };
+        viewEntry.withdraw = null; viewEntry.withdrawn = done; await viewEntry();
+        main.querySelector('.notice')?.scrollIntoView({ block: 'center' });
+        return;
+      }
       const form = ev.target.closest('.sheet-form'); if (!form) return;
       ev.preventDefault();
       const err = form.querySelector('.error'), btn = form.querySelector('button[type=submit]'); err.hidden = true;
