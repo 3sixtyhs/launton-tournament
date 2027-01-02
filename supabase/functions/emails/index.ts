@@ -109,12 +109,14 @@ Deno.serve(async (req) => {
       <p>We have received your payment of <strong>${esc(money(total))}</strong> for the ${esc(name)}. Stripe will send your receipt separately.</p>
       <p>${rows.length === 1 ? 'This team is' : 'These teams are'} confirmed:</p>
       ${list(rows.map((r: any) => `<strong>${esc(r.name)}</strong>, ${esc(r.age_group)}<br>${esc(when(r))}: ${esc(arrive(r))}<br><a href="${esc(teamLink(r))}">Team page to share with parents</a>`))}
+      <p><strong>One thing still to do:</strong> fill in a team sheet for each team on your entry page. It takes up to 8 players, no more than 2 of them guests, and needs each player's name, FAN number and date of birth.</p>
       <p>On the day, register at the control hub when you arrive. Fixtures go up on the website before the tournament, and each team page shows its games, pitch, results and table.</p>
-      ${button(link, 'View my entry')}
+      ${button(link, 'Fill in my team sheet')}
       <p>If you have a question, reply to this email.</p><p>Launton Youth FC</p>`, FOOT);
     const text = [`Hi ${firstName(rows[0].manager_name)},`, '', `We have received your payment of ${money(total)} for the ${name}. Stripe will send your receipt separately.`, '', 'Confirmed:',
       ...rows.flatMap((r: any) => [`- ${r.name}, ${r.age_group}: ${when(r)}, ${arrive(r)}`, `  Team page to share with parents: ${teamLink(r)}`]), '',
-      'On the day, register at the control hub when you arrive. Fixtures go up on the website before the tournament.', `Your entry: ${link}`, '', 'If you have a question, reply to this email.', '', 'Launton Youth FC'].join('\n');
+      'One thing still to do: fill in a team sheet for each team on your entry page (up to 8 players, no more than 2 guests; name, FAN number and date of birth for each).', '',
+      'On the day, register at the control hub when you arrive. Fixtures go up on the website before the tournament.', `Your entry and team sheets: ${link}`, '', 'If you have a question, reply to this email.', '', 'Launton Youth FC'].join('\n');
     const out = await send([{ to: rows[0].email, subject: `Payment received: ${rows.length === 1 ? rows[0].name + ' is' : 'your teams are'} confirmed for the Launton tournament`, html, text }]);
     if (out.sent) await db.from('team_private').update({ paid_email_sent_at: new Date().toISOString() }).in('team_id', rows.map((r: any) => r.team_id));
     return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
@@ -137,11 +139,13 @@ Deno.serve(async (req) => {
       const out = await send([{ to: me.user.email, subject: `[Test] ${subject}`, html, text }]);
       return reply(out.sent ? { sent: 1, test: true, to: me.user.email } : { error: out.error }, out.sent ? 200 : 502);
     }
-    const { data: rows, error } = await db.from('team_private').select('email, team:teams!inner(status, age_group:age_groups!inner(id, tournament_id, match_date, session))');
+    const { data: rows, error } = await db.from('team_private').select('team_id, email, team:teams!inner(status, age_group:age_groups!inner(id, tournament_id, match_date, session))');
     if (error) return reply({ error: 'Could not read the entries.' }, 500);
     const scope = String(body.scope ?? 'all'), statuses = body.include_pending ? ['confirmed', 'pending'] : ['confirmed'];
+    const withSheet = new Set<number>();
+    if (scope === 'nosheet') { const { data: pl } = await db.from('team_players').select('team_id'); (pl ?? []).forEach((x: any) => withSheet.add(x.team_id)); }
     const emails = [...new Set((rows ?? []).filter((r: any) => r.team?.age_group?.tournament_id === Number(body.tournament_id) && statuses.includes(r.team.status)
-      && (scope === 'all' || scope === `${r.team.age_group.match_date}|${r.team.age_group.session}` || scope === `ag:${r.team.age_group.id}`))
+      && (scope === 'all' || (scope === 'nosheet' && !withSheet.has(r.team_id)) || scope === `${r.team.age_group.match_date}|${r.team.age_group.session}` || scope === `ag:${r.team.age_group.id}`))
       .map((r: any) => String(r.email ?? '').trim().toLowerCase()).filter((e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))];
     if (!emails.length) return reply({ error: 'Nobody matches that choice.' }, 400);
     const out = await send(emails.map((to) => ({ to, subject, html, text })));

@@ -392,6 +392,34 @@
     if (!/^[0-9a-f-]{36}$/i.test(token || '')) return bad();
     const { data: e, error } = await db.rpc('get_entry', { p_token: token });
     if (error || !e) return bad();
+    const { data: sheetData } = await db.rpc('get_team_sheets', { p_token: token });
+    const sheets = (sheetData || []).filter((x) => x.status === 'pending' || x.status === 'confirmed');
+    const openSheet = viewEntry.openSheet || null;
+    const ukDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+    const tooOld = (x, dob) => x.born_on_or_after && dob && dob < x.born_on_or_after;
+    const playerRow = (x, p, i) => `<div class="player-row"><span class="pr-no">${i + 1}</span>
+        <div class="field"><label>Player's name<input name="full_name" maxlength="80" value="${esc(p.full_name || '')}" autocomplete="off"></label></div>
+        <div class="field"><label>FAN number<input name="fan" inputmode="numeric" maxlength="12" value="${esc(p.fan || '')}" autocomplete="off"></label></div>
+        <div class="field"><label>Date of birth<input name="dob" type="date" value="${esc(p.dob || '')}"></label></div>
+        <div class="field pr-shirt"><label>Shirt no.<input name="shirt_number" inputmode="numeric" maxlength="2" value="${p.shirt_number ?? ''}" autocomplete="off"></label></div>
+        <label class="check pr-guest"><input type="checkbox" name="is_guest" ${p.is_guest ? 'checked' : ''}> Guest player</label>
+        <div class="field pr-club" ${p.is_guest ? '' : 'hidden'}><label>Guest's own club<input name="guest_club" maxlength="80" value="${esc(p.guest_club || '')}" autocomplete="off"></label></div></div>`;
+    const sheetCard = (x) => { const n = x.players.length, guests = x.players.filter((p) => p.is_guest).length, old = x.players.filter((p) => tooOld(x, p.dob));
+      const head = `<div class="ag-head"><h3>${esc(x.name)} <span class="small">${esc(x.age_group)}</span></h3>${n ? `<span class="badge open">${n} ${n === 1 ? 'player' : 'players'}${guests ? `, ${guests} guest${guests === 1 ? '' : 's'}` : ''}</span>` : '<span class="badge low">Team sheet needed</span>'}</div>`;
+      if (openSheet !== x.team_id) return `<div class="card sheet-card ${n ? '' : 'needs'}" data-team="${x.team_id}">${head}
+          ${n ? `<table class="sheet-table"><thead><tr><th>#</th><th>Player</th><th>FAN</th><th>Born</th><th></th></tr></thead><tbody>${x.players.map((p, i) => `<tr><td>${p.shirt_number ?? i + 1}</td><td>${esc(p.full_name)}</td><td>${esc(p.fan || '')}</td><td>${esc(ukDate(p.dob))}</td><td>${p.is_guest ? `<span class="badge">Guest${p.guest_club ? ', ' + esc(p.guest_club) : ''}</span>` : ''}${tooOld(x, p.dob) ? ' <span class="badge low">Too old for this age group</span>' : ''}</td></tr>`).join('')}</tbody></table>` : '<p>Please tell us who is playing: up to 8 players, and no more than 2 of them guests.</p>'}
+          ${old.length ? `<p class="error" style="margin:8px 0">${old.length === 1 ? 'One player is' : old.length + ' players are'} too old for ${esc(x.age_group)}. Players must be born on or after ${esc(ukDate(x.born_on_or_after))}. Please correct the sheet or email the committee.</p>` : ''}
+          ${x.locked ? '<p class="small">The tournament day has passed, so this sheet can no longer be changed.</p>' : `<button type="button" class="btn ${n ? 'secondary' : ''}" data-sheet="${x.team_id}">${n ? 'Change the team sheet' : 'Fill in the team sheet'}</button>`}</div>`;
+      const rows = Array.from({ length: 8 }, (_, i) => x.players[i] || {});
+      return `<div class="card sheet-card" data-team="${x.team_id}">${head}
+        <form class="sheet-form" novalidate>
+          <p class="small">Up to 8 players, and no more than 2 guests. Leave any spare rows empty. ${x.born_on_or_after ? `For ${esc(x.age_group)}, players must be born on or after <strong>${esc(ukDate(x.born_on_or_after))}</strong>.` : ''} The FAN is the player's FA number, shown on their registration in Whole Game System.</p>
+          ${rows.map((p, i) => playerRow(x, p, i)).join('')}
+          <label class="check"><input type="checkbox" name="declared"> I confirm these players are eligible for this age group, that any guest player has their own club's permission to play, and that each player's parent or carer knows these details are being given to Launton Youth FC for the tournament.</label>
+          <p class="error" hidden role="alert"></p>
+          <div class="share-row"><button type="submit" class="btn">Save team sheet</button><button type="button" class="btn secondary" data-sheet-cancel>Cancel</button></div>
+          <p class="small" style="margin:0">Players' details are seen only by the tournament organisers. We use them to check eligibility and run the tournament, and delete them after it.</p>
+        </form></div>`; };
     store.set('lyfc-entry', token);
     const link = location.origin + location.pathname + '?entry=' + token + '#/entry';
     const state = (t) => t.status === 'confirmed' ? '<span class="badge open">Confirmed</span>' : t.status === 'waiting_list' ? '<span class="badge low">Waiting list</span>' : t.status === 'withdrawn' ? '<span class="badge full">Withdrawn</span>'
@@ -410,11 +438,38 @@
           ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
             : '<p>Online entry has closed, so please email the committee about payment.</p>'}</div>` : ''}
       ${e.teams.some((t) => t.status === 'waiting_list') ? '<p class="small">Waiting list teams have nothing to pay now. We will be in touch if a place comes up.</p>' : ''}
+      ${sheets.length ? `<h2>Team sheets</h2><p class="small">Each team needs a team sheet before the tournament. You can change it up to the day your team plays.</p>${viewEntry.sheetSaved ? '<p class="notice" role="status">Team sheet saved. Thank you.</p>' : ''}${sheets.map(sheetCard).join('')}` : ''}
       <div class="card"><h3>Keep this link</h3><p class="small">We have also emailed it to you. It brings you back to this page to pay or check your entry. Anyone with the link can see this page, so only share it with people who need it.</p>
         <p class="small" style="overflow-wrap:anywhere"><a href="${esc(link)}">${esc(link)}</a></p><button type="button" class="btn secondary" id="copy-entry">Copy link</button></div>
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
     const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
+    viewEntry.sheetSaved = false;
+    main.onclick = (ev) => {
+      const open = ev.target.closest('[data-sheet]'), cancel = ev.target.closest('[data-sheet-cancel]');
+      if (open) { viewEntry.openSheet = Number(open.dataset.sheet); viewEntry().then(() => main.querySelector('.sheet-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
+      if (cancel) { viewEntry.openSheet = null; viewEntry(); }
+    };
+    main.onchange = (ev) => { if (ev.target.name === 'is_guest') { const club = ev.target.closest('.player-row').querySelector('.pr-club'); club.hidden = !ev.target.checked; } };
+    main.onsubmit = async (ev) => {
+      const form = ev.target.closest('.sheet-form'); if (!form) return;
+      ev.preventDefault();
+      const err = form.querySelector('.error'), btn = form.querySelector('button[type=submit]'); err.hidden = true;
+      const say = (m) => { err.textContent = m; err.hidden = false; err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
+      const players = [...form.querySelectorAll('.player-row')].map((r) => ({ full_name: r.querySelector('[name=full_name]').value.trim(), fan: r.querySelector('[name=fan]').value.trim(), dob: r.querySelector('[name=dob]').value,
+        shirt_number: r.querySelector('[name=shirt_number]').value.trim(), is_guest: r.querySelector('[name=is_guest]').checked, guest_club: r.querySelector('[name=guest_club]').value.trim() }))
+        .filter((p) => p.full_name || p.fan || p.dob);
+      if (!players.length) return say('Please add at least one player.');
+      const half = players.find((p) => !p.full_name || !p.fan || !p.dob);
+      if (half) return say(`Please give a name, FAN number and date of birth for ${half.full_name || 'every player'}.`);
+      if (players.filter((p) => p.is_guest).length > 2) return say('A team can have no more than 2 guest players.');
+      if (!form.querySelector('[name=declared]').checked) return say('Please tick the declaration before saving.');
+      btn.disabled = true;
+      const { error: er } = await db.rpc('save_team_sheet', { p_token: token, p_team_id: Number(form.closest('.sheet-card').dataset.team), p_players: players, p_declared: true });
+      if (er) { btn.disabled = false; return say(er.code === 'P0001' ? er.message : 'Sorry, the team sheet was not saved. Please try again.'); }
+      viewEntry.openSheet = null; viewEntry.sheetSaved = true; await viewEntry();
+      main.querySelector('.notice')?.scrollIntoView({ block: 'center' });
+    };
     // Stripe confirms to us separately, usually within a few seconds: check again until it has
     if (waitingForStripe) { const tries = Number(viewEntry.tries || 0); if (tries < 10) { viewEntry.tries = tries + 1; setTimeout(() => { if (location.hash.startsWith('#/entry')) viewEntry().catch(() => {}); }, 3000); } }
   }
@@ -696,7 +751,7 @@
     });
     const menu = document.getElementById('more-menu'), moreBtn = document.getElementById('more-btn');
     if (menu && moreBtn) { menu.classList.remove('open'); moreBtn.setAttribute('aria-expanded', 'false'); moreBtn.classList.toggle('has-current', !!menu.querySelector('a[aria-current="page"]')); }
-    main.onclick = null; main.onsubmit = null;
+    main.onclick = null; main.onsubmit = null; main.onchange = null;
     main.innerHTML = '<p class="loading">Loading…</p>';
     try { await view(); if (ev) window.scrollTo(0, 0); } catch (e) {
       console.error(e);

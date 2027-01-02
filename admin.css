@@ -195,3 +195,14 @@ table.overview tfoot td { border-top: 2px solid var(--line); }
 .rota-row.flash { animation: rota-flash 1.6s ease-out; }
 @keyframes rota-flash { from { background: #fff3b0; } to { background: transparent; } }
 @media print { table.overview td, table.overview .cov span { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+.card.sheet-group { padding: 0; overflow: hidden; }
+.sheet-team { padding: 14px 18px; border-bottom: 1px solid var(--line); border-left: 4px solid transparent; }
+.sheet-team:last-child { border-bottom: 0; }
+.sheet-team.is-missing { border-left-color: #e5484d; background: #fef3f2; }
+.sheet-team.has-problem { border-left-color: #f2c94c; }
+.sheet-team.is-done { border-left-color: var(--good); }
+table.squad { margin-top: 8px; }
+table.squad td, table.squad th { padding: 5px 10px; }
+h2 .small { font-weight: 400; margin-left: 8px; }
+@media print { .sheet-team { break-inside: avoid; background: none !important; } }

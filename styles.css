@@ -239,3 +239,16 @@ textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var
 
 .pay-card { border-left: 4px solid var(--accent); }
 .pay-card .btn { font-size: 1.05rem; padding: 14px 24px; }
+
+/* Team sheets */
+.sheet-card { margin-bottom: 12px; }
+.sheet-card.needs { border-left: 4px solid #f2c94c; }
+.sheet-card h3 .small { font-weight: 400; margin-left: 6px; }
+.sheet-table { margin: 6px 0 10px; }
+.sheet-table td, .sheet-table th { padding: 6px 8px; }
+.player-row { display: grid; grid-template-columns: 24px minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.1fr) 84px; gap: 6px 10px; align-items: end; padding: 10px 0; border-top: 1px solid var(--line); }
+.player-row .field { margin: 0; }
+.player-row .pr-no { font-weight: 700; color: var(--muted); padding-bottom: 12px; }
+.player-row .pr-guest { grid-column: 2 / span 2; margin: 0; }
+.player-row .pr-club { grid-column: 4 / -1; }
+@media (max-width: 720px) { .player-row { grid-template-columns: 24px 1fr 1fr; } .player-row .field:nth-of-type(1) { grid-column: 2 / -1; } .player-row .pr-shirt { grid-column: 2; } .player-row .pr-guest { grid-column: 2 / -1; } .player-row .pr-club { grid-column: 2 / -1; } }

@@ -77,11 +77,14 @@
       q(db.from('teams').select('*, team_private(*), club:clubs(name), age_group:age_groups(name, sort_order)').in('age_group_id', AGIDS).order('created_at')),
       q(db.from('fee_tiers').select('*').eq('tournament_id', TID).order('valid_until')),
     ]);
+    const playerRows = await q(db.from('team_players').select('team_id'));
+    const squad = {}; playerRows.forEach((r) => { squad[r.team_id] = (squad[r.team_id] || 0) + 1; });
+    const needsSheet = (t) => ['pending', 'confirmed'].includes(t.status) && !squad[t.id];
     const today = new Date().toISOString().slice(0, 10);
     const fee = fees.find((f) => f.valid_until >= today) || fees[fees.length - 1];
     const count = (fn) => teams.filter(fn).length;
     const paidTotal = teams.reduce((n, t) => n + (t.team_private?.payment_status === 'paid' ? (t.team_private.amount_paid_pence || 0) : 0), 0);
-    const list = teams.filter((t) => (!entryFilter.ag || String(t.age_group_id) === entryFilter.ag) && (!entryFilter.status || t.status === entryFilter.status))
+    const list = teams.filter((t) => (!entryFilter.ag || String(t.age_group_id) === entryFilter.ag) && (!entryFilter.status || (entryFilter.status === 'nosheet' ? needsSheet(t) : t.status === entryFilter.status)))
       .sort((a, b) => (a.age_group?.sort_order ?? 0) - (b.age_group?.sort_order ?? 0) || a.name.localeCompare(b.name));
     const row = (t) => {
       const p = t.team_private || {};
@@ -96,6 +99,7 @@
         <td>${esc(t.age_group?.name)}</td><td><strong>${esc(t.name)}</strong><br><span class="small">${esc(t.club?.name)}</span></td>
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
         <td>${badge(t.status)}</td>
+        <td>${squad[t.id] ? `<span class="badge confirmed">${squad[t.id]} ${squad[t.id] === 1 ? 'player' : 'players'}</span>` : needsSheet(t) ? '<span class="badge low">No team sheet</span>' : ''}</td>
         <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
     };
@@ -125,10 +129,10 @@
       </details>
       <div class="toolbar">
         <div class="field"><label>Age group<select id="f-ag"><option value="">All age groups</option>${ags.map((a) => `<option value="${a.id}" ${String(a.id) === entryFilter.ag ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select></label></div>
-        <div class="field"><label>Status<select id="f-status"><option value="">All</option>${['pending', 'confirmed', 'waiting_list', 'withdrawn'].map((s) => `<option value="${s}" ${s === entryFilter.status ? 'selected' : ''}>${s.replace('_', ' ')}</option>`).join('')}</select></label></div>
+        <div class="field"><label>Status<select id="f-status"><option value="">All</option>${['pending', 'confirmed', 'waiting_list', 'withdrawn'].map((s) => `<option value="${s}" ${s === entryFilter.status ? 'selected' : ''}>${s.replace('_', ' ')}</option>`).join('')}<option value="nosheet" ${entryFilter.status === 'nosheet' ? 'selected' : ''}>no team sheet yet</option></select></label></div>
         <button class="btn secondary" id="csv" type="button">Download as spreadsheet</button>
       </div>
-      ${list.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>Age group</th><th>Team</th><th>Manager</th><th>Status</th><th>Payment</th><th>Actions</th></tr></thead>
+      ${list.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>Age group</th><th>Team</th><th>Manager</th><th>Status</th><th>Team sheet</th><th>Payment</th><th>Actions</th></tr></thead>
         <tbody>${list.map(row).join('')}</tbody></table></div>` : '<p class="empty">No entries match.</p>'}`;
 
     document.getElementById('f-ag').addEventListener('change', (e) => { entryFilter.ag = e.target.value; viewEntries().catch(fail); });
@@ -511,6 +515,7 @@
       q(db.from('teams').select('id,name,age_group_id,group_id,status,attendance,checked_in_at,club:clubs(name),grp:groups(name)').in('age_group_id', AGIDS).eq('status', 'confirmed').order('name')),
       q(db.from('team_private').select('team_id,manager_name,mobile')),
       q(db.from('matches').select('*').in('age_group_id', AGIDS).eq('stage', 'group'))]);
+    const ciSquad = new Set((await q(db.from('team_players').select('team_id'))).map((r) => r.team_id));
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     fxSession = pickSession(sessions);
     const [date, sess] = fxSession.split('|');
@@ -523,7 +528,7 @@
     const rowHtml = (t) => { const c = contact[t.id] || {}, who = [c.manager_name, c.mobile].filter(Boolean).join(' · ');
       return `<li data-team="${t.id}" data-name="${esc(t.name.toLowerCase())}" class="ci-row ci-${t.attendance}">
         <span class="ci-name"><strong>${esc(t.name)}</strong><span class="small">${esc([clubOf(t), t.grp?.name, who].filter(Boolean).join(' · '))}</span></span>
-        <span class="ci-state">${t.attendance === 'arrived' ? `<span class="badge confirmed">Arrived${t.checked_in_at ? ' ' + timeOf(t.checked_in_at) : ''}</span>` : t.attendance === 'absent' ? '<span class="badge low">Not on site · byes given</span>' : ''}</span>
+        <span class="ci-state">${ciSquad.has(t.id) ? '' : '<span class="badge low">No team sheet</span> '}${t.attendance === 'arrived' ? `<span class="badge confirmed">Arrived${t.checked_in_at ? ' ' + timeOf(t.checked_in_at) : ''}</span>` : t.attendance === 'absent' ? '<span class="badge low">Not on site · byes given</span>' : ''}</span>
         <span class="actions">${t.attendance === 'expected' ? '<button class="primary" data-ci="arrived">Arrived</button><button class="danger" data-ci="absent">Not on site</button>' : '<button data-ci="expected">Undo</button>'}</span></li>`; };
     const agCard = (a) => { const ts = teams.filter((t) => t.age_group_id === a.id), here = ts.filter((t) => t.attendance === 'arrived').length;
       return `<div class="card ci-card" data-ag="${a.id}"><div class="ag-head"><h3>${esc(a.name)}</h3><span class="small" data-agcount>${here} of ${ts.length} arrived</span></div>
@@ -857,23 +862,62 @@
   }
   setInterval(() => { pollReports().catch(() => {}); }, 30000);
 
+  // ---------- Team sheets ----------
+  let sheetFilter = 'all';
+  async function viewSheets() {
+    const [s, ags, teams, priv, players] = await Promise.all([
+      q(db.from('tournaments').select('year').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('teams').select('id,name,status,age_group_id,club:clubs(name)').in('age_group_id', AGIDS).in('status', ['pending', 'confirmed']).order('name')),
+      q(db.from('team_private').select('team_id,manager_name,email,mobile,sheet_submitted_at')), q(db.from('team_players').select('*').order('id'))]);
+    const who = Object.fromEntries(priv.map((x) => [x.team_id, x]));
+    const squad = {}; players.forEach((pl) => { (squad[pl.team_id] ||= []).push(pl); });
+    // earliest date of birth for an age group: under 8s in the 2027 tournament are born on or after 1 September 2018
+    const cutoff = (a) => { const n = Number((a.name.match(/U(\d+)/i) || [])[1]); return n ? `${s.year - 1 - n}-09-01` : null; };
+    const uk = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    const missing = teams.filter((t) => !squad[t.id]), overage = (t) => { const c = cutoff(ags.find((a) => a.id === t.age_group_id)); return (squad[t.id] || []).filter((pl) => c && pl.dob < c); };
+    const problems = teams.filter((t) => overage(t).length);
+    const show = (t) => sheetFilter === 'all' || (sheetFilter === 'missing' && !squad[t.id]) || (sheetFilter === 'problems' && overage(t).length);
+    const teamBlock = (t, a) => { const list = squad[t.id] || [], w = who[t.id] || {}, old = overage(t), c = cutoff(a);
+      return `<div class="sheet-team ${list.length ? (old.length ? 'has-problem' : 'is-done') : 'is-missing'}">
+        <div class="ag-head"><div><strong>${esc(t.name)}</strong> <span class="small">${esc([w.manager_name, w.mobile, w.email].filter(Boolean).join(' · '))}</span></div>
+          ${list.length ? `<span class="badge ${old.length ? 'low' : 'confirmed'}">${list.length} ${list.length === 1 ? 'player' : 'players'}${list.filter((x) => x.is_guest).length ? `, ${list.filter((x) => x.is_guest).length} guest` : ''}${old.length ? ` · ${old.length} too old` : ''}</span>` : '<span class="badge low">No team sheet</span>'}</div>
+        ${list.length ? `<table class="admin squad"><thead><tr><th>No.</th><th>Player</th><th>FAN</th><th>Date of birth</th><th>Notes</th></tr></thead><tbody>${list.map((pl, i) => `<tr class="${c && pl.dob < c ? 'level' : ''}"><td>${pl.shirt_number ?? i + 1}</td><td>${esc(pl.full_name)}</td><td>${esc(pl.fan || '')}</td><td>${esc(uk(pl.dob))}</td><td>${pl.is_guest ? `Guest${pl.guest_club ? ' from ' + esc(pl.guest_club) : ''}` : ''}${c && pl.dob < c ? `${pl.is_guest ? ' · ' : ''}<strong>Too old: must be born on or after ${esc(uk(c))}</strong>` : ''}</td></tr>`).join('')}</tbody></table>
+          <p class="small" style="margin:6px 0 0">Sent in ${w.sheet_submitted_at ? esc(dayLabel(londonDate(new Date(w.sheet_submitted_at)))) + ' at ' + timeOf(w.sheet_submitted_at) : ''}</p>` : ''}</div>`; };
+    main.innerHTML = `
+      <div class="no-print"><h1>Team sheets</h1>${notice()}
+      <p class="lede">Managers fill in a team sheet from their own entry page: up to 8 players and no more than 2 guests, with each player's name, FAN number and date of birth. Teams without one are flagged here, on the Entries list and at check-in. Dates of birth are checked against the age group.</p>
+      <div class="ci-stats"><span class="stat"><b>${teams.length - missing.length}</b> of ${teams.length} team sheets in</span><span class="stat ${missing.length ? 'bad' : ''}"><b>${missing.length}</b> missing</span><span class="stat ${problems.length ? 'bad' : ''}"><b>${problems.length}</b> with a player too old</span>
+        <span class="stat">Show <select id="sheet-filter" style="min-height:32px;margin-left:6px"><option value="all" ${sheetFilter === 'all' ? 'selected' : ''}>all teams</option><option value="missing" ${sheetFilter === 'missing' ? 'selected' : ''}>missing only</option><option value="problems" ${sheetFilter === 'problems' ? 'selected' : ''}>age problems only</option></select></span>
+        <button type="button" class="btn" id="sheet-print">Print</button></div>
+      ${missing.length ? `<p><a class="btn secondary" href="#/messages" id="sheet-remind">Email the ${new Set(missing.map((t) => (who[t.id] || {}).email).filter(Boolean)).size} managers with no team sheet</a></p>` : ''}
+      <p class="small">Players' details are children's personal data. Keep printouts at the control hub and shred them afterwards. Deleting a team removes its sheet.</p></div>
+      ${ags.map((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && show(t)); if (!ts.length) return '';
+        return `<h2>${esc(a.name)} <span class="small">born on or after ${cutoff(a) ? esc(uk(cutoff(a))) : 'not set'}</span></h2><div class="card sheet-group">${ts.sort((x, y) => (squad[x.id] ? 1 : 0) - (squad[y.id] ? 1 : 0) || x.name.localeCompare(y.name)).map((t) => teamBlock(t, a)).join('')}</div>`; }).join('') || '<p class="empty">Nothing to show.</p>'}`;
+    document.getElementById('sheet-filter').addEventListener('change', (e) => { sheetFilter = e.target.value; viewSheets().catch(fail); });
+    document.getElementById('sheet-print').addEventListener('click', () => window.print());
+    document.getElementById('sheet-remind')?.addEventListener('click', () => { msgPreset = { scope: 'nosheet', subject: 'Please send in your team sheet for the Launton tournament',
+      message: 'Hello,\n\nWe do not have a team sheet yet for your team in the Launton Youth FC tournament.\n\nPlease open your entry page using the link in your entry email and fill it in: up to 8 players, with each player\'s name, FAN number and date of birth. No more than 2 can be guest players.\n\nIf you cannot find the link, reply to this email and we will send it again.\n\nThank you.' }; });
+  }
+  let msgPreset = null;
+
   // ---------- Messages to managers ----------
   async function viewMessages() {
     const [ags, teams, priv, log] = await Promise.all([
       q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
       q(db.from('teams').select('id,status,age_group_id').in('age_group_id', AGIDS)),
       q(db.from('team_private').select('team_id,email')), q(db.from('email_log').select('*').eq('tournament_id', TID).order('created_at', { ascending: false }).limit(30))]);
+    const hasSheet = new Set((await q(db.from('team_players').select('team_id'))).map((r) => r.team_id));
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     const mail = Object.fromEntries(priv.map((x) => [x.team_id, String(x.email || '').trim().toLowerCase()]));
     const count = (scope, pending) => new Set(teams.filter((t) => (pending ? ['confirmed', 'pending'] : ['confirmed']).includes(t.status)).filter((t) => { const a = ags.find((x) => x.id === t.age_group_id);
-      return scope === 'all' || scope === a.match_date + '|' + a.session || scope === 'ag:' + a.id; }).map((t) => mail[t.id]).filter(Boolean)).size;
+      return scope === 'all' || (scope === 'nosheet' && !hasSheet.has(t.id)) || scope === a.match_date + '|' + a.session || scope === 'ag:' + a.id; }).map((t) => mail[t.id]).filter(Boolean)).size;
     const me = (await db.auth.getUser()).data?.user?.email || 'your own address';
     main.innerHTML = `
       <h1>Messages to managers</h1>${notice()}
       <p class="lede">Email every manager, one session or one age group, for things like a weather call, a pitch change or a delayed start. It goes from committee@launtonfc.co.uk and replies come back there. Each manager gets their own copy, so nobody sees anyone else's address.</p>
       <form class="card" id="msg">
         <div class="grid-form">
-          <div class="field"><label>Send to<select name="scope"><option value="all">All managers in this tournament</option>
+          <div class="field"><label>Send to<select name="scope"><option value="all">All managers in this tournament</option><option value="nosheet">Managers who have not sent a team sheet</option>
             <optgroup label="One session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}">${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</optgroup>
             <optgroup label="One age group">${ags.map((a) => `<option value="ag:${a.id}">${esc(a.name)}</option>`).join('')}</optgroup></select></label></div>
           <div class="field" style="grid-column:span 2"><label>Subject<input name="subject" required maxlength="150" placeholder="For example, Saturday morning: start delayed to 09:30"></label></div>
@@ -888,6 +932,7 @@
       ${log.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>When</th><th>Subject</th><th>Sent to</th><th>Delivered to Resend</th><th>By</th></tr></thead><tbody>${log.map((l) => `<tr><td class="nowrap">${esc(dayLabel(londonDate(new Date(l.created_at))))} ${timeOf(l.created_at)}</td><td>${esc(l.subject || '')}</td><td>${esc(l.audience || '')}</td><td>${l.recipients}${l.failed ? ` <span class="badge low">${l.failed} failed</span>` : ''}</td><td>${esc(l.sent_by || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing sent yet.</p>'}`;
     const form = document.getElementById('msg'), cnt = document.getElementById('msg-count'), sendBtn = document.getElementById('msg-send');
     const refresh = () => { const n = count(form.scope.value, form.pending.checked); cnt.textContent = `${n} ${n === 1 ? 'manager' : 'managers'} will get this.`; sendBtn.textContent = `Send to ${n} ${n === 1 ? 'manager' : 'managers'}`; sendBtn.disabled = !n; return n; };
+    if (msgPreset) { form.scope.value = msgPreset.scope; form.subject.value = msgPreset.subject; form.message.value = msgPreset.message; msgPreset = null; }
     form.scope.addEventListener('change', refresh); form.pending.addEventListener('change', refresh); refresh();
     const call = async (extra) => {
       const { data: s } = await db.auth.getSession();
@@ -1155,7 +1200,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, sheets: viewSheets, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';
