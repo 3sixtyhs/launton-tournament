@@ -49,5 +49,10 @@ Deno.serve(async (req) => {
     const { error: e2 } = await db.from('teams').update({ status: 'confirmed' }).in('id', paidIds).eq('status', 'pending');
     if (e2) { console.error('confirm failed', e2.message); return new Response('database error', { status: 500 }); }
   }
+  // the confirmation email: a failure here must not make Stripe think the payment was not recorded
+  if (paidIds.length) {
+    try { await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/emails`, { method: 'POST', headers: { Authorization: `Bearer ${serverKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'paid', token }) }); }
+    catch (e) { console.error('confirmation email failed', (e as Error).message); }
+  }
   return new Response(JSON.stringify({ confirmed: paidIds.length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 });

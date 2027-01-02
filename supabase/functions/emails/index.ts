@@ -1,0 +1,152 @@
+// Sends the tournament's emails through Resend: entry received, payment received, and messages from the organisers to managers.
+// Secret needed (Supabase > Edge Functions > Secrets): RESEND_API_KEY.
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const SITE = 'https://tournament.launtonfc.co.uk/';
+const FROM = 'Launton Youth FC Tournament <committee@launtonfc.co.uk>';
+const REPLY_TO = 'committee@launtonfc.co.uk';
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function serverKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'); if (legacy) return legacy;
+  try { const v = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? 'null');
+    if (v && typeof v === 'object') { const first: any = Array.isArray(v) ? v[0] : Object.values(v)[0]; return typeof first === 'string' ? first : (first?.api_key ?? first?.key ?? ''); } } catch (_) { /* fall through */ }
+  return '';
+}
+const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+const money = (p: number) => '£' + (p / 100).toFixed(p % 100 ? 2 : 0);
+const day = (d: string) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const firstName = (n: string) => (n || '').trim().split(/\s+/)[0] || 'there';
+const when = (t: any) => (t.match_date ? `${day(t.match_date)}, ${t.session === 'PM' ? 'afternoon' : 'morning'}` : 'day to be confirmed');
+
+// One plain layout for every email: club colours, readable on a phone, and a text version alongside
+function layout(heading: string, inner: string, footer: string) {
+  return `<!doctype html><html lang="en"><body style="margin:0;padding:0;background:#f4f5f8;font-family:Arial,Helvetica,sans-serif;color:#14202e;">
+<div style="max-width:600px;margin:0 auto;padding:16px;">
+<div style="background:#2c3564;border-bottom:4px solid #f7ec61;border-radius:10px 10px 0 0;padding:18px 22px;color:#ffffff;font-size:18px;font-weight:bold;">Launton Youth FC Tournament</div>
+<div style="background:#ffffff;border:1px solid #dfe3ea;border-top:0;border-radius:0 0 10px 10px;padding:22px;font-size:15px;line-height:1.5;">
+<h1 style="font-size:20px;margin:0 0 14px;">${esc(heading)}</h1>${inner}</div>
+<p style="font-size:12px;color:#5b6776;padding:12px 6px;margin:0;">${footer}</p></div></body></html>`;
+}
+const button = (href: string, label: string) => `<p style="margin:18px 0;"><a href="${esc(href)}" style="background:#2c3564;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px;display:inline-block;">${esc(label)}</a></p>`;
+const list = (items: string[]) => `<ul style="margin:8px 0 14px;padding-left:20px;">${items.map((i) => `<li style="margin:0 0 4px;">${i}</li>`).join('')}</ul>`;
+const FOOT = `Launton Youth FC · Launton Sports &amp; Social, Bicester Road, Launton · <a href="mailto:${REPLY_TO}" style="color:#5b6776;">${REPLY_TO}</a>`;
+
+async function send(messages: { to: string; subject: string; html: string; text: string }[]) {
+  const key = Deno.env.get('RESEND_API_KEY');
+  if (!key) return { sent: 0, failed: messages.length, error: 'Email is not set up yet.' };
+  let sent = 0, failed = 0, error = '';
+  for (let i = 0; i < messages.length; i += 100) {
+    const chunk = messages.slice(i, i + 100);
+    const res = await fetch('https://api.resend.com/emails/batch', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(chunk.map((m) => ({ from: FROM, to: [m.to], reply_to: REPLY_TO, subject: m.subject, html: m.html, text: m.text }))) });
+    if (res.ok) sent += chunk.length;
+    else { failed += chunk.length; const b = await res.json().catch(() => ({})); error = b?.message || `Resend refused the email (${res.status}).`; console.error('resend', res.status, error); }
+  }
+  return { sent, failed, error };
+}
+
+async function entryRows(db: any, token: string) {
+  const { data } = await db.from('team_private')
+    .select('team_id, manager_name, email, payment_status, entry_email_sent_at, paid_email_sent_at, amount_paid_pence, team:teams(id, name, status, age_group:age_groups(name, match_date, session, sort_order, tournament_id))').eq('entry_token', token);
+  return (data ?? []).map((r: any) => ({ ...r, name: r.team?.name, status: r.team?.status, age_group: r.team?.age_group?.name, match_date: r.team?.age_group?.match_date, session: r.team?.age_group?.session,
+    tournament_id: r.team?.age_group?.tournament_id })).sort((a: any, b: any) => String(a.age_group).localeCompare(String(b.age_group)) || String(a.name).localeCompare(String(b.name)));
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
+  let body: any = {};
+  try { body = await req.json(); } catch (_) { /* handled below */ }
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
+  const bearer = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '');
+
+  // ---- Entry received: sent once, only to the address given on the entry
+  if (body.action === 'entry') {
+    if (!UUID.test(String(body.token ?? ''))) return reply({ error: 'Entry not found.' }, 400);
+    const rows = await entryRows(db, body.token);
+    if (!rows.length) return reply({ error: 'Entry not found.' }, 404);
+    if (rows.every((r: any) => r.entry_email_sent_at)) return reply({ already: true });
+    const { data: tour } = await db.from('tournaments').select('name, year').eq('id', rows[0].tournament_id).single();
+    const today = new Date().toISOString().slice(0, 10);
+    const { data: fee } = await db.from('fee_tiers').select('price_pence').eq('tournament_id', rows[0].tournament_id).gte('valid_until', today).order('valid_until').limit(1).maybeSingle();
+    const held = rows.filter((r: any) => r.status === 'pending' && r.payment_status === 'unpaid'), waiting = rows.filter((r: any) => r.status === 'waiting_list');
+    const link = `${SITE}?entry=${body.token}#/entry`, due = held.length * (fee?.price_pence ?? 0), name = tour?.name ?? 'Launton Youth FC Tournament';
+    const line = (r: any) => `<strong>${esc(r.name)}</strong>, ${esc(r.age_group)} (${esc(when(r))})`;
+    const html = layout('We have your entry', `
+      <p>Hi ${esc(firstName(rows[0].manager_name))},</p><p>Thanks for entering the ${esc(name)}.</p>
+      ${held.length ? `<p>We are holding ${held.length === 1 ? 'this place' : 'these places'} for you:</p>${list(held.map(line))}
+        <p><strong>To pay: ${esc(money(due))}</strong> (${held.length} ${held.length === 1 ? 'team' : 'teams'} at ${esc(money(fee?.price_pence ?? 0))} each). Your ${held.length === 1 ? 'place is' : 'places are'} confirmed as soon as you have paid.</p>
+        ${button(link, 'Pay by card')}` : ''}
+      ${waiting.length ? `<p>${waiting.length === 1 ? 'This team is' : 'These teams are'} on the waiting list because the age group is full:</p>${list(waiting.map(line))}<p>There is nothing to pay for a waiting list team. We will email you if a place comes up.</p>` : ''}
+      <p>You can come back to your entry page at any time to ${held.length ? 'pay or ' : ''}check your entry:<br><a href="${esc(link)}">${esc(link)}</a></p>
+      <p>Please read the <a href="${SITE}#/rules">tournament rules</a> and the <a href="${SITE}#/refunds">refund policy</a>. If you have a question, reply to this email.</p>
+      <p>Launton Youth FC</p>`, FOOT);
+    const text = [`Hi ${firstName(rows[0].manager_name)},`, '', `Thanks for entering the ${name}.`, '',
+      ...(held.length ? ['Places held for you:', ...held.map((r: any) => `- ${r.name}, ${r.age_group} (${when(r)})`), '', `To pay: ${money(due)}. Your places are confirmed as soon as you have paid.`, `Pay by card: ${link}`, ''] : []),
+      ...(waiting.length ? ['On the waiting list (nothing to pay):', ...waiting.map((r: any) => `- ${r.name}, ${r.age_group}`), ''] : []),
+      `Your entry page: ${link}`, `Rules: ${SITE}#/rules`, `Refund policy: ${SITE}#/refunds`, '', 'If you have a question, reply to this email.', '', 'Launton Youth FC'].join('\n');
+    const out = await send([{ to: rows[0].email, subject: held.length ? `Your ${tour?.year ?? ''} Launton tournament entry: ${money(due)} to pay`.replace('  ', ' ') : `Your ${tour?.year ?? ''} Launton tournament entry`.replace('  ', ' '), html, text }]);
+    if (out.sent) await db.from('team_private').update({ entry_email_sent_at: new Date().toISOString() }).eq('entry_token', body.token);
+    return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
+  }
+
+  // ---- Payment received: only the payment function may ask for this
+  if (body.action === 'paid') {
+    if (!bearer || bearer !== serverKey()) return reply({ error: 'Not allowed.' }, 403);
+    if (!UUID.test(String(body.token ?? ''))) return reply({ error: 'Entry not found.' }, 400);
+    const rows = (await entryRows(db, body.token)).filter((r: any) => r.payment_status === 'paid' && !r.paid_email_sent_at);
+    if (!rows.length) return reply({ already: true });
+    const { data: tour } = await db.from('tournaments').select('name, year, am_start, pm_start').eq('id', rows[0].tournament_id).single();
+    const total = rows.reduce((n: number, r: any) => n + (r.amount_paid_pence ?? 0), 0), link = `${SITE}?entry=${body.token}#/entry`, name = tour?.name ?? 'Launton Youth FC Tournament';
+    const hm = (t: string) => String(t ?? '').slice(0, 5);
+    const arrive = (r: any) => (r.session === 'PM' ? `arrive from 13:00, first games ${hm(tour?.pm_start) || '14:00'}` : `arrive from 07:30, first games ${hm(tour?.am_start) || '09:00'}`);
+    const teamLink = (r: any) => `${SITE}?team=${r.team_id}#/my-team`;
+    const html = layout('Payment received. Your places are confirmed', `
+      <p>Hi ${esc(firstName(rows[0].manager_name))},</p>
+      <p>We have received your payment of <strong>${esc(money(total))}</strong> for the ${esc(name)}. Stripe will send your receipt separately.</p>
+      <p>${rows.length === 1 ? 'This team is' : 'These teams are'} confirmed:</p>
+      ${list(rows.map((r: any) => `<strong>${esc(r.name)}</strong>, ${esc(r.age_group)}<br>${esc(when(r))}: ${esc(arrive(r))}<br><a href="${esc(teamLink(r))}">Team page to share with parents</a>`))}
+      <p>On the day, register at the control hub when you arrive. Fixtures go up on the website before the tournament, and each team page shows its games, pitch, results and table.</p>
+      ${button(link, 'View my entry')}
+      <p>If you have a question, reply to this email.</p><p>Launton Youth FC</p>`, FOOT);
+    const text = [`Hi ${firstName(rows[0].manager_name)},`, '', `We have received your payment of ${money(total)} for the ${name}. Stripe will send your receipt separately.`, '', 'Confirmed:',
+      ...rows.flatMap((r: any) => [`- ${r.name}, ${r.age_group}: ${when(r)}, ${arrive(r)}`, `  Team page to share with parents: ${teamLink(r)}`]), '',
+      'On the day, register at the control hub when you arrive. Fixtures go up on the website before the tournament.', `Your entry: ${link}`, '', 'If you have a question, reply to this email.', '', 'Launton Youth FC'].join('\n');
+    const out = await send([{ to: rows[0].email, subject: `Payment received: ${rows.length === 1 ? rows[0].name + ' is' : 'your teams are'} confirmed for the Launton tournament`, html, text }]);
+    if (out.sent) await db.from('team_private').update({ paid_email_sent_at: new Date().toISOString() }).in('team_id', rows.map((r: any) => r.team_id));
+    return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
+  }
+
+  // ---- A message from the organisers to managers: signed-in admins only
+  if (body.action === 'broadcast') {
+    const asUser = createClient(Deno.env.get('SUPABASE_URL')!, req.headers.get('apikey') ?? '', { global: { headers: { Authorization: `Bearer ${bearer}` } } });
+    const { data: isAdmin } = await asUser.rpc('is_admin');
+    if (isAdmin !== true) return reply({ error: 'Please sign in to the admin area again.' }, 403);
+    const { data: me } = await asUser.auth.getUser();
+    const subject = String(body.subject ?? '').trim(), message = String(body.message ?? '').trim();
+    if (subject.length < 3 || subject.length > 150) return reply({ error: 'Please give the email a subject.' }, 400);
+    if (message.length < 10 || message.length > 5000) return reply({ error: 'Please write the message (up to 5,000 characters).' }, 400);
+    const paras = message.split(/\n{2,}/).map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+    const html = layout(subject, `${paras}<p>Launton Youth FC</p>`, `You are receiving this because you entered a team in the Launton Youth FC tournament. ${FOOT}`);
+    const text = `${message}\n\nLaunton Youth FC\n\nYou are receiving this because you entered a team in the Launton Youth FC tournament.`;
+    if (body.test) {
+      if (!me?.user?.email) return reply({ error: 'Could not find your own email address.' }, 400);
+      const out = await send([{ to: me.user.email, subject: `[Test] ${subject}`, html, text }]);
+      return reply(out.sent ? { sent: 1, test: true, to: me.user.email } : { error: out.error }, out.sent ? 200 : 502);
+    }
+    const { data: rows, error } = await db.from('team_private').select('email, team:teams!inner(status, age_group:age_groups!inner(id, tournament_id, match_date, session))').eq('team.age_group.tournament_id', Number(body.tournament_id));
+    if (error) return reply({ error: 'Could not read the entries.' }, 500);
+    const scope = String(body.scope ?? 'all'), statuses = body.include_pending ? ['confirmed', 'pending'] : ['confirmed'];
+    const emails = [...new Set((rows ?? []).filter((r: any) => statuses.includes(r.team.status)
+      && (scope === 'all' || scope === `${r.team.age_group.match_date}|${r.team.age_group.session}` || scope === `ag:${r.team.age_group.id}`))
+      .map((r: any) => String(r.email ?? '').trim().toLowerCase()).filter((e: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)))];
+    if (!emails.length) return reply({ error: 'Nobody matches that choice.' }, 400);
+    const out = await send(emails.map((to) => ({ to, subject, html, text })));
+    await db.from('email_log').insert({ tournament_id: Number(body.tournament_id), kind: 'broadcast', subject, audience: String(body.audience_label ?? scope).slice(0, 120), recipients: out.sent, failed: out.failed, sent_by: me?.user?.email ?? null });
+    return reply({ sent: out.sent, failed: out.failed, error: out.error || undefined }, out.sent ? 200 : 502);
+  }
+  return reply({ error: 'Unknown request.' }, 400);
+});

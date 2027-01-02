@@ -857,6 +857,52 @@
   }
   setInterval(() => { pollReports().catch(() => {}); }, 30000);
 
+  // ---------- Messages to managers ----------
+  async function viewMessages() {
+    const [ags, teams, priv, log] = await Promise.all([
+      q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('teams').select('id,status,age_group_id').in('age_group_id', AGIDS)),
+      q(db.from('team_private').select('team_id,email')), q(db.from('email_log').select('*').eq('tournament_id', TID).order('created_at', { ascending: false }).limit(30))]);
+    const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
+    const mail = Object.fromEntries(priv.map((x) => [x.team_id, String(x.email || '').trim().toLowerCase()]));
+    const count = (scope, pending) => new Set(teams.filter((t) => (pending ? ['confirmed', 'pending'] : ['confirmed']).includes(t.status)).filter((t) => { const a = ags.find((x) => x.id === t.age_group_id);
+      return scope === 'all' || scope === a.match_date + '|' + a.session || scope === 'ag:' + a.id; }).map((t) => mail[t.id]).filter(Boolean)).size;
+    const me = (await db.auth.getUser()).data?.user?.email || 'your own address';
+    main.innerHTML = `
+      <h1>Messages to managers</h1>${notice()}
+      <p class="lede">Email every manager, one session or one age group, for things like a weather call, a pitch change or a delayed start. It goes from committee@launtonfc.co.uk and replies come back there. Each manager gets their own copy, so nobody sees anyone else's address.</p>
+      <form class="card" id="msg">
+        <div class="grid-form">
+          <div class="field"><label>Send to<select name="scope"><option value="all">All managers in this tournament</option>
+            <optgroup label="One session">${sessions.map((k) => { const [d, x] = k.split('|'); return `<option value="${k}">${esc(dayLabel(d))}, ${x === 'AM' ? 'morning' : 'afternoon'}</option>`; }).join('')}</optgroup>
+            <optgroup label="One age group">${ags.map((a) => `<option value="ag:${a.id}">${esc(a.name)}</option>`).join('')}</optgroup></select></label></div>
+          <div class="field" style="grid-column:span 2"><label>Subject<input name="subject" required maxlength="150" placeholder="For example, Saturday morning: start delayed to 09:30"></label></div>
+          <div class="field" style="grid-column:1/-1"><label>Message<textarea name="message" rows="8" required maxlength="5000" placeholder="Write the message here. Leave a blank line between paragraphs."></textarea></label></div>
+        </div>
+        <label class="check"><input type="checkbox" name="pending" checked> Include teams that have a place held but have not paid yet</label>
+        <p id="msg-count" class="small" style="font-weight:700"></p>
+        <div class="actions"><button type="button" id="msg-test">Send a test to ${esc(me)}</button><button type="submit" class="primary" id="msg-send">Send</button></div>
+        <p class="small">The free email plan sends up to 100 emails a day and 3,000 a month. A message to everyone may be more than 100, so for the whole tournament send one session at a time, or ask about the paid plan.</p>
+      </form>
+      <h2>Sent messages</h2>
+      ${log.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>When</th><th>Subject</th><th>Sent to</th><th>Delivered to Resend</th><th>By</th></tr></thead><tbody>${log.map((l) => `<tr><td class="nowrap">${esc(dayLabel(londonDate(new Date(l.created_at))))} ${timeOf(l.created_at)}</td><td>${esc(l.subject || '')}</td><td>${esc(l.audience || '')}</td><td>${l.recipients}${l.failed ? ` <span class="badge low">${l.failed} failed</span>` : ''}</td><td>${esc(l.sent_by || '')}</td></tr>`).join('')}</tbody></table></div>` : '<p class="empty">Nothing sent yet.</p>'}`;
+    const form = document.getElementById('msg'), cnt = document.getElementById('msg-count'), sendBtn = document.getElementById('msg-send');
+    const refresh = () => { const n = count(form.scope.value, form.pending.checked); cnt.textContent = `${n} ${n === 1 ? 'manager' : 'managers'} will get this.`; sendBtn.textContent = `Send to ${n} ${n === 1 ? 'manager' : 'managers'}`; sendBtn.disabled = !n; return n; };
+    form.scope.addEventListener('change', refresh); form.pending.addEventListener('change', refresh); refresh();
+    const call = async (extra) => {
+      const { data: s } = await db.auth.getSession();
+      const res = await fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey, Authorization: 'Bearer ' + (s?.session?.access_token || '') },
+        body: JSON.stringify({ action: 'broadcast', tournament_id: TID, scope: form.scope.value, audience_label: form.scope.selectedOptions[0].textContent, include_pending: form.pending.checked, subject: form.subject.value, message: form.message.value, ...extra }) });
+      const out = await res.json().catch(() => ({}));
+      if (!res.ok && !out.sent) throw new Error(out.error || 'the email service did not accept it');
+      return out;
+    };
+    document.getElementById('msg-test').addEventListener('click', async (e) => { if (!form.reportValidity()) return; e.target.disabled = true;
+      try { const out = await call({ test: true }); alertBox(`Test sent to ${out.to}. Check how it looks before sending to everyone.`); } catch (err) { fail(err); } e.target.disabled = false; });
+    form.addEventListener('submit', async (e) => { e.preventDefault(); if (!refresh() || !armed(sendBtn)) return; sendBtn.disabled = true;
+      try { const out = await call({}); flash = `Sent to ${out.sent} ${out.sent === 1 ? 'manager' : 'managers'}.${out.failed ? ` ${out.failed} could not be sent: ${out.error || 'unknown reason'}` : ''}`; await viewMessages(); } catch (err) { fail(err); sendBtn.disabled = false; } });
+  }
+
   // ---------- Score cards (print) ----------
   let cardPitch = '';
   async function viewScoreCards() {
@@ -1109,7 +1155,7 @@
   }
 
   // ---------- Router ----------
-  const routes = { entries: viewEntries, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
+  const routes = { entries: viewEntries, messages: viewMessages, reports: viewReports, live: viewLive, volunteers: viewVolunteers, badges: viewBadges, checkin: viewCheckin, fixtures: viewFixtures, scores: viewScores, scorecards: viewScoreCards, tournaments: viewTournaments, 'age-groups': viewAgeGroups, sponsors: viewSponsors, settings: viewSettings };
   async function route() {
     if (nav.hidden) return;
     const key = location.hash.replace(/^#\/?/, '') || 'entries';

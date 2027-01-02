@@ -368,7 +368,8 @@
       }
       delete cache.teams;
       // Go to the manager's own entry page, where the places are listed and can be paid for
-      if (data.entry_token) { store.set('lyfc-entry', data.entry_token); history.replaceState(null, '', location.pathname + '?entry=' + data.entry_token + '#/entry'); await viewEntry(true); window.scrollTo(0, 0); return; }
+      if (data.entry_token) { store.set('lyfc-entry', data.entry_token);
+        fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'entry', token: data.entry_token }) }).catch(() => {}); history.replaceState(null, '', location.pathname + '?entry=' + data.entry_token + '#/entry'); await viewEntry(true); window.scrollTo(0, 0); return; }
       main.innerHTML = '<h1>Entry received</h1><div class="card"><p>Thank you. The club will be in touch about payment.</p></div>';
       window.scrollTo(0, 0);
     });
@@ -409,7 +410,7 @@
           ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
             : '<p>Online entry has closed, so please email the committee about payment.</p>'}</div>` : ''}
       ${e.teams.some((t) => t.status === 'waiting_list') ? '<p class="small">Waiting list teams have nothing to pay now. We will be in touch if a place comes up.</p>' : ''}
-      <div class="card"><h3>Keep this link</h3><p class="small">It brings you back to this page to pay or check your entry. Anyone with the link can see this page, so only share it with people who need it.</p>
+      <div class="card"><h3>Keep this link</h3><p class="small">We have also emailed it to you. It brings you back to this page to pay or check your entry. Anyone with the link can see this page, so only share it with people who need it.</p>
         <p class="small" style="overflow-wrap:anywhere"><a href="${esc(link)}">${esc(link)}</a></p><button type="button" class="btn secondary" id="copy-entry">Copy link</button></div>
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
