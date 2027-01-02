@@ -1286,13 +1286,14 @@
 
   // ---------- Router ----------
 
-  // ---------- Big screen: league tables and latest results, in the style of old TV teletext ----------
+  // ---------- Big screen: league tables, latest results and what is coming up, for a TV or projector ----------
   let screenTimer = null, screenPage = 0;
   async function viewScreen() {
-    const [s, ags, groups, teams, matches] = await Promise.all([
+    const [s, ags, groups, teams, matches, clubs, pitches, sponsors] = await Promise.all([
       q(db.from('tournaments').select('*').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
       q(db.from('groups').select('*').in('age_group_id', AGIDS).order('sort_order')), q(db.from('teams').select('*').in('age_group_id', AGIDS)),
-      q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff'))]);
+      q(db.from('matches').select('*').in('age_group_id', AGIDS).order('kickoff')), q(db.from('clubs').select('id,name,logo_url,badge_colour')),
+      q(db.from('pitches').select('id,name').order('sort_order')), q(db.from('sponsors').select('name,logo_url,status').eq('tournament_id', TID).eq('status', 'approved').order('id'))]);
     const sessions = [...new Set(ags.filter((a) => a.match_date && a.session).map((a) => a.match_date + '|' + a.session))].sort();
     fxSession = pickSession(sessions);
     const [date, sess] = (fxSession || '|').split('|');
@@ -1300,21 +1301,26 @@
     const short = (n) => String(n || '').replace(/^Boys /i, 'B ').replace(/^Girls /i, 'G ');
     const leagues = [];
     sAgs.forEach((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && t.group_id); const tables = T.computeTables(ts, matches, s);
-      groups.filter((g) => g.age_group_id === a.id).forEach((g) => leagues.push({ title: `${a.name} ${g.name}`, rows: tables[g.id] || [] })); });
+      groups.filter((g) => g.age_group_id === a.id).forEach((g) => leagues.push({ title: `${a.name} ${g.name}`, ag: a.name, group: g.name, rows: tables[g.id] || [] })); });
     const pages = Math.max(1, Math.ceil(leagues.length / 6)); if (screenPage >= pages) screenPage = 0;
     const shown = leagues.slice(screenPage * 6, screenPage * 6 + 6);
-    const nm = (id, ph) => teams.find((x) => x.id === id)?.name || ph || 'TBC';
+    const nm = (id, ph) => teams.find((x) => x.id === id)?.name || ph || 'To be decided';
     const agIds = new Set(sAgs.map((a) => a.id));
-    const results = matches.filter((m) => agIds.has(m.age_group_id) && m.status === 'final' && m.home_score != null && m.away_score != null && !m.walkover)
+    const sMatches = matches.filter((m) => agIds.has(m.age_group_id) && m.kickoff);
+    const results = sMatches.filter((m) => m.status === 'final' && m.home_score != null && m.away_score != null && !m.walkover)
       .sort((a, b) => new Date(b.kickoff || 0) - new Date(a.kickoff || 0)).slice(0, 9);
     const now = clock(), hh = now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }), ss = String(now.getSeconds()).padStart(2, '0');
     const dayTxt = date ? new Date(date + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }) : '';
-    const league = (l) => `<section class="tt-league"><h2>${esc(l.title)}</h2>
-      <div class="tt-row tt-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>F</span><span>A</span><span>PTS</span></div>
-      ${l.rows.length ? l.rows.map((r, i) => `<div class="tt-row ${i % 2 ? 'tt-w' : 'tt-c'}"><span>${i + 1}</span><span class="tt-name">${esc(r.team_name)}</span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${r.goals_for}</span><span>${r.goals_against}</span><span>${r.points}</span></div>`).join('')
-        : '<div class="tt-row tt-w"><span></span><span class="tt-name">Draw not made yet</span></div>'}</section>`;
+    let retro = false; try { retro = localStorage.getItem('lyfc-screen-style') === 'classic'; } catch (x) { /* ignore */ }
+    const controls = `<div class="tt-ctl"><select id="tt-session" aria-label="Session">${sessions.map((x) => { const [d, se] = x.split('|'); return `<option value="${x}" ${x === fxSession ? 'selected' : ''}>${esc(dayLabel(d))} ${se === 'PM' ? 'afternoon' : 'morning'}</option>`; }).join('')}</select>
+        <button type="button" id="tt-style">${retro ? 'Modern style' : 'Teletext style'}</button><button type="button" id="tt-full">Full screen</button><a href="#/live">Close</a></div>`;
     document.body.classList.add('tt-on');
-    main.innerHTML = `<div class="tt" id="tt">
+    if (retro) {
+      const league = (l) => `<section class="tt-league"><h2>${esc(l.title)}</h2>
+        <div class="tt-row tt-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>F</span><span>A</span><span>PTS</span></div>
+        ${l.rows.length ? l.rows.map((r, i) => `<div class="tt-row ${i % 2 ? 'tt-w' : 'tt-c'}"><span>${i + 1}</span><span class="tt-name">${esc(r.team_name)}</span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${r.goals_for}</span><span>${r.goals_against}</span><span>${r.points}</span></div>`).join('')
+          : '<div class="tt-row tt-w"><span></span><span class="tt-name">Draw not made yet</span></div>'}</section>`;
+      main.innerHTML = `<div class="tt" id="tt">
       <div class="tt-top"><span>P315 LYFC 315 &nbsp; ${esc(dayTxt)}</span><span class="tt-y">${hh}/${ss}</span></div>
       <div class="tt-title"><span class="tt-big">Launton</span><span class="tt-sub">YOUTH FC<br>TOURNAMENT ${esc(String(s.year || ''))}</span><span class="tt-page">${sess === 'PM' ? 'AFTERNOON' : 'MORNING'}<br>${screenPage + 1}/${pages}</span></div>
       <div class="tt-main">
@@ -1326,10 +1332,53 @@
         </aside>
       </div>
       <div class="tt-foot"><span class="tt-r">Fixtures</span><span class="tt-g">Tables</span><span class="tt-y">Results</span><span class="tt-c">tournament.launtonfc.co.uk</span></div>
-      <div class="tt-ctl"><select id="tt-session" aria-label="Session">${sessions.map((x) => { const [d, se] = x.split('|'); return `<option value="${x}" ${x === fxSession ? 'selected' : ''}>${esc(dayLabel(d))} ${se === 'PM' ? 'afternoon' : 'morning'}</option>`; }).join('')}</select>
-        <button type="button" id="tt-full">Full screen</button><a href="#/live">Close</a></div>
+      ${controls}
     </div>`;
+    } else {
+      // club badge, or the club's initials on its colour; Launton's own teams wear the badge in their team colour
+      const clubOf = Object.fromEntries(clubs.map((c) => [c.id, c])), teamOf = Object.fromEntries(teams.map((t) => [t.id, t]));
+      const okUrl = (u) => /^https:\/\//i.test(u || '') || /^(?!.*\.\.)[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(u || '');
+      const crest = (teamId) => { const t = teamOf[teamId], c = t && clubOf[t.club_id]; if (!c) return '<span class="bs-crest bs-none"></span>';
+        const colour = /^launton\b/i.test(c.name) ? ((t.name || '').match(/\b(yellow|blue|green)s?\b/i) || [])[1] : null;
+        const logo = colour ? `badges/launton-${colour.toLowerCase()}.png` : (okUrl(c.logo_url) ? c.logo_url : '');
+        if (logo) return `<img class="bs-crest" src="${esc(logo)}" alt="">`;
+        const col = /^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776';
+        return `<span class="bs-crest bs-init" style="background:${col}">${esc((c.name || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase())}</span>`; };
+      const gd = (n) => (n > 0 ? '+' + n : String(n));
+      const league = (l) => `<section class="bs-card bs-league"><header><h2>${esc(l.ag)}</h2><span>${esc(l.group)}</span></header>
+        <div class="bs-row bs-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>GD</span><span>Pts</span></div>
+        ${l.rows.length ? l.rows.map((r, i) => `<div class="bs-row ${i < 2 ? 'is-cup' : i < 4 ? 'is-plate' : ''}"><span class="bs-pos">${i + 1}</span><span class="bs-team">${crest(r.team_id)}<span class="bs-name">${esc(r.team_name)}</span></span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${gd(r.goal_difference)}</span><span class="bs-pts">${r.points}</span></div>`).join('')
+          : '<p class="bs-empty">The draw has not been made yet.</p>'}</section>`;
+      const upcoming = sMatches.filter((m) => m.status !== 'final' && m.home_team_id && m.away_team_id && new Date(m.kickoff).getTime() >= now.getTime() - 60000).slice(0, 5);
+      const pName = (id) => pitches.find((x) => x.id === id)?.name || '';
+      const logos = sponsors.filter((x) => okUrl(x.logo_url)).slice(0, 8);
+      main.innerHTML = `<div class="bs" id="tt">
+        <header class="bs-top">
+          <img class="bs-logo" src="crest.png" alt="">
+          <div class="bs-title"><strong>${esc(s.name || 'Launton Youth FC Tournament')}</strong><span>${esc(dayTxt)} · ${sess === 'PM' ? 'Afternoon session' : 'Morning session'}</span></div>
+          <div class="bs-live"><i></i> Live tables</div>
+          ${pages > 1 ? `<div class="bs-dots">${Array.from({ length: pages }, (_, i) => `<b class="${i === screenPage ? 'on' : ''}"></b>`).join('')}</div>` : ''}
+          <div class="bs-clock">${hh}</div>
+        </header>
+        <div class="bs-main">
+          <div class="bs-leagues">${shown.length ? shown.map(league).join('') : '<p class="bs-empty">No leagues for this session yet.</p>'}</div>
+          <aside class="bs-side">
+            <section class="bs-card"><header><h2>Latest results</h2></header>
+              ${results.length ? results.slice(0, upcoming.length ? 6 : 9).map((m) => `<div class="bs-res"><span class="bs-name bs-h">${esc(nm(m.home_team_id, m.home_placeholder))}</span><b>${m.home_score}<i>-</i>${m.away_score}</b><span class="bs-name">${esc(nm(m.away_team_id, m.away_placeholder))}</span>
+                <em>${esc(m.match_code || short(ags.find((a) => a.id === m.age_group_id)?.name))}${m.home_pens != null && m.away_pens != null ? ` · ${m.home_pens}-${m.away_pens} on penalties` : ''}</em></div>`).join('') : '<p class="bs-empty">Results appear here as scores are entered.</p>'}
+            </section>
+            ${upcoming.length ? `<section class="bs-card bs-next"><header><h2>Coming up</h2></header>
+              ${upcoming.map((m) => `<div class="bs-up"><time>${timeOf(m.kickoff)}</time><span class="bs-name">${esc(nm(m.home_team_id))} v ${esc(nm(m.away_team_id))}</span><em>${esc(pName(m.pitch_id))}</em></div>`).join('')}</section>` : ''}
+          </aside>
+        </div>
+        <footer class="bs-foot"><span class="bs-key"><i class="k-cup"></i> Top two go to the Cup <i class="k-plate"></i> Third and fourth go to the Plate</span>
+          ${logos.length ? `<span class="bs-sponsors">${logos.map((x) => `<img src="${esc(x.logo_url)}" alt="${esc(x.name || '')}">`).join('')}</span>` : ''}
+          <span class="bs-url">Live scores: <strong>tournament.launtonfc.co.uk</strong></span></footer>
+        ${controls}
+      </div>`;
+    }
     document.getElementById('tt-session').addEventListener('change', (e) => { fxSession = e.target.value; try { sessionStorage.setItem('lyfc-admin-session', fxSession); } catch (x) { /* ignore */ } screenPage = 0; viewScreen().catch(() => {}); });
+    document.getElementById('tt-style').addEventListener('click', () => { try { localStorage.setItem('lyfc-screen-style', retro ? 'modern' : 'classic'); } catch (x) { /* ignore */ } viewScreen().catch(() => {}); });
     document.getElementById('tt-full').addEventListener('click', () => { const el = document.documentElement; if (document.fullscreenElement) document.exitFullscreen(); else if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); });
     clearInterval(screenTimer);
     // every 15 seconds: fetch the latest scores, and move on a page when there are more than six leagues
