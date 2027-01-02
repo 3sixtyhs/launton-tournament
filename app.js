@@ -466,7 +466,7 @@
     main.innerHTML = `
       <h1>${justEntered ? 'Entry received' : 'My entry'}</h1>
       <p class="lede">${esc(e.tournament)}</p>
-      ${backFromStripe && !unpaid.length ? '<p class="notice" role="status"><strong>Payment received. Thank you.</strong> Your places are confirmed and Stripe has emailed your receipt.</p>' : ''}
+      ${backFromStripe && !unpaid.length && !viewEntry.paidShown ? '<p class="notice" role="status"><strong>Payment received. Thank you.</strong> Your places are confirmed and Stripe has emailed your receipt.</p>' : ''}
       ${waitingForStripe ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>' : ''}
       <div class="card"><table><thead><tr><th>Team</th><th>Age group</th><th>When</th><th>Status</th></tr></thead>
         <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong>${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link plain-link" data-rename="${t.team_id}" data-name="${esc(t.name)}">Rename</button>` : ''}</td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}${t.status !== 'withdrawn' ? ` <button type="button" class="link wd-link" data-withdraw="${t.team_id}">Withdraw</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -505,6 +505,8 @@
         <p class="small" style="overflow-wrap:anywhere"><a href="${esc(link)}">${esc(link)}</a></p><button type="button" class="btn secondary" id="copy-entry">Copy link</button></div>
       <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
     document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
+    // the thank-you line is for the moment after paying: once shown, drop it from the address so it does not come back
+    if (backFromStripe && !unpaid.length && !viewEntry.paidShown) { viewEntry.paidShown = true; try { history.replaceState(null, '', location.pathname + '?entry=' + token + '#/entry'); } catch (x) { /* ignore */ } }
     const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
     viewEntry.sheetSaved = false; viewEntry.withdrawn = null; viewEntry.detailsSaved = false; viewEntry.confirmSent = null;
     main.onclick = (ev) => {

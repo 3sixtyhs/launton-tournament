@@ -140,14 +140,14 @@ Deno.serve(async (req) => {
       const a = (r as any).team.age_group, link = `${SITE}?entry=${r.entry_token}#/entry`;
       const { data: fee } = await db.from('fee_tiers').select('price_pence').eq('tournament_id', a.tournament_id).gte('valid_until', today).order('valid_until').limit(1).maybeSingle();
       const by = new Date(String(r.hold_expires_at)).toLocaleString('en-GB', { timeZone: 'Europe/London', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-      const out = await send([{ to: String(r.email), subject: `A place has come up for ${(r as any).team.name} at the Launton tournament`,
-        html: layout('A place has come up', `<p>Hi ${esc(firstName(r.manager_name ?? ''))},</p>
-          <p>Good news. A place has come up in <strong>${esc(a.name)}</strong> (${esc(when(a))}) and <strong>${esc((r as any).team.name)}</strong> is next on the waiting list.</p>
-          <p><strong>The place is yours if you pay${fee ? ` ${esc(money(fee.price_pence))}` : ''} by ${esc(by)}.</strong> That is 24 hours from now. If it is not paid by then, the place goes to the next team on the list.</p>
-          ${button(link, 'Pay and take the place')}
+      const out = await send([{ to: String(r.email), subject: `Waiting list update: ${(r as any).team.name} has been offered a place`,
+        html: layout('You have been offered a place', `<p>Hi ${esc(firstName(r.manager_name ?? ''))},</p>
+          <p><strong>${esc((r as any).team.name)}</strong> was on the waiting list for ${esc(a.name)} (${esc(when(a))}). A place is now available and your team is next in line.</p>
+          <p><strong>To take the place, complete your entry by ${esc(by)}.</strong> That is 24 hours from now.${fee ? ` The entry fee is ${esc(money(fee.price_pence))}.` : ''} If your entry is not completed by then, the place passes to the next team on the waiting list.</p>
+          ${button(link, 'Complete my entry')}
           <p>If you no longer want the place, you do not need to do anything. Please read the <a href="${SITE}#/refunds">refund policy</a> before you pay.</p><p>Launton Youth FC</p>`, FOOT),
-        text: [`Hi ${firstName(r.manager_name ?? '')},`, '', `A place has come up in ${a.name} (${when(a)}) and ${(r as any).team.name} is next on the waiting list.`, '',
-          `The place is yours if you pay${fee ? ' ' + money(fee.price_pence) : ''} by ${by}. If it is not paid by then, the place goes to the next team on the list.`, '', `Pay and take the place: ${link}`, '', 'Launton Youth FC'].join('\n') }]);
+        text: [`Hi ${firstName(r.manager_name ?? '')},`, '', `${(r as any).team.name} was on the waiting list for ${a.name} (${when(a)}). A place is now available and your team is next in line.`, '',
+          `To take the place, complete your entry by ${by}.${fee ? ' The entry fee is ' + money(fee.price_pence) + '.' : ''} If your entry is not completed by then, the place passes to the next team on the waiting list.`, '', `Complete my entry: ${link}`, '', 'Launton Youth FC'].join('\n') }]);
       if (out.sent) { sent++; await db.from('team_private').update({ offer_email_sent_at: new Date().toISOString() }).eq('team_id', r.team_id); notes.push(`Offered: ${(r as any).team.name}, ${a.name} (pay by ${by})`); }
     }
     for (const r of (lapsedRows ?? []).filter((x: any) => x.team?.status === 'withdrawn' && x.email)) {
