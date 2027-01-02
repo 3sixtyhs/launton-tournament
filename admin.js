@@ -798,7 +798,9 @@
   async function viewBadges() {
     const teams = await q(db.from('teams').select('club_id').in('age_group_id', AGIDS));
     const ids = [...new Set(teams.map((t) => t.club_id).filter(Boolean))];
-    const clubs = ids.length ? await q(db.from('clubs').select('*').in('id', ids).order('name')) : [];
+    // clubs entered this year, plus every club we already hold a badge for (ready for when they enter)
+    const entered = new Set(ids);
+    const clubs = (await q(db.from('clubs').select('*').order('name'))).filter((c) => entered.has(c.id) || c.logo_url || c.logo_pending);
     const previews = {};
     await Promise.all(clubs.filter((c) => c.logo_pending).map(async (c) => { const r = await db.storage.from('logo-uploads').createSignedUrl(c.logo_pending, 900); if (!r.error) previews[c.id] = r.data.signedUrl; }));
     const waiting = clubs.filter((c) => c.logo_pending).length;
@@ -807,7 +809,7 @@
     const crest = (c) => (okUrl(c.logo_url) ? `<img class="badge-img" src="${esc(c.logo_url)}" alt="">` : `<span class="badge-initials" style="background:${/^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776'}">${esc(initialsOf(c.name))}</span>`);
     const row = (c) => `<div class="badge-row ${c.logo_pending ? 'is-waiting' : ''}" data-id="${c.id}">
         ${crest(c)}
-        <div class="b-name"><strong>${esc(c.name)}</strong><span class="small">${c.logo_pending ? 'The club has sent in a badge' : okUrl(c.logo_url) ? 'Badge in use' : 'Showing initials'}</span></div>
+        <div class="b-name"><strong>${esc(c.name)}</strong><span class="small">${c.logo_pending ? 'The club has sent in a badge' : okUrl(c.logo_url) ? (entered.has(c.id) ? 'Badge in use' : 'Badge ready. Not entered this year yet') : 'Showing initials'}</span></div>
         ${c.logo_pending ? `<div class="b-pending">${previews[c.id] ? `<img class="badge-img" src="${esc(previews[c.id])}" alt="Badge sent in by ${esc(c.name)}">` : '<span class="small">Upload not found</span>'}
           <button class="primary" data-act="approve">Approve</button><button class="danger" data-act="reject">Reject</button></div>` : ''}
         <div class="actions"><input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden aria-label="Badge for ${esc(c.name)}">
