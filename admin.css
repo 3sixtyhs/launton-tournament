@@ -206,3 +206,13 @@ table.squad { margin-top: 8px; }
 table.squad td, table.squad th { padding: 5px 10px; }
 h2 .small { font-weight: 400; margin-left: 8px; }
 @media print { .sheet-team { break-inside: avoid; background: none !important; } }
+
+.card.badge-list { padding: 0; overflow: hidden; }
+.badge-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.badge-row:last-child { border-bottom: 0; }
+.badge-row.is-waiting { background: #fff8e6; box-shadow: inset 4px 0 0 #f2c94c; }
+.badge-row .b-name { display: flex; flex-direction: column; min-width: 0; }
+.badge-row .b-pending { display: flex; align-items: center; gap: 8px; }
+.badge-row .actions { flex-wrap: nowrap; justify-content: flex-end; }
+.badge-initials { width: 48px; height: 48px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: 0.9rem; }
+@media (max-width: 700px) { .badge-row { grid-template-columns: 52px 1fr; } .badge-row .b-pending, .badge-row .actions { grid-column: 1 / -1; justify-content: flex-start; } }

@@ -790,24 +790,42 @@
     await Promise.all(clubs.filter((c) => c.logo_pending).map(async (c) => { const r = await db.storage.from('logo-uploads').createSignedUrl(c.logo_pending, 900); if (!r.error) previews[c.id] = r.data.signedUrl; }));
     const waiting = clubs.filter((c) => c.logo_pending).length;
     const okUrl = (u) => /^https:\/\//i.test(u || '') || /^(?!.*\.\.)[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(u || '');
-    const row = (c) => `<tr data-id="${c.id}" class="${c.logo_pending ? 'level' : ''}">
-        <td>${okUrl(c.logo_url) ? `<img class="badge-img" src="${esc(c.logo_url)}" alt="">` : '<span class="small">Initials</span>'}</td>
-        <td><strong>${esc(c.name)}</strong></td>
-        <td>${c.logo_pending ? (previews[c.id] ? `<img class="badge-img" src="${esc(previews[c.id])}" alt="Suggested badge for ${esc(c.name)}">` : '<span class="small">Upload not found</span>') + ' <div class="actions" style="display:inline-flex"><button class="primary" data-act="approve">Approve</button><button class="danger" data-act="reject">Reject</button></div>' : '<span class="small">None</span>'}</td>
-        <td><input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" aria-label="Badge for ${esc(c.name)}"> <button data-act="upload">Use this file</button>${c.logo_url ? ' <button class="danger" data-act="clear">Remove badge</button>' : ''}</td></tr>`;
+    const initialsOf = (n) => n.replace(/[^A-Za-z0-9 &]/g, '').split(/\s+/).filter((w) => w && !/^(fc|afc|the|and|&)$/i.test(w)).map((w) => w[0]).join('').slice(0, 3).toUpperCase() || n.slice(0, 2).toUpperCase();
+    const crest = (c) => (okUrl(c.logo_url) ? `<img class="badge-img" src="${esc(c.logo_url)}" alt="">` : `<span class="badge-initials" style="background:${/^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776'}">${esc(initialsOf(c.name))}</span>`);
+    const row = (c) => `<div class="badge-row ${c.logo_pending ? 'is-waiting' : ''}" data-id="${c.id}">
+        ${crest(c)}
+        <div class="b-name"><strong>${esc(c.name)}</strong><span class="small">${c.logo_pending ? 'The club has sent in a badge' : okUrl(c.logo_url) ? 'Badge in use' : 'Showing initials'}</span></div>
+        ${c.logo_pending ? `<div class="b-pending">${previews[c.id] ? `<img class="badge-img" src="${esc(previews[c.id])}" alt="Badge sent in by ${esc(c.name)}">` : '<span class="small">Upload not found</span>'}
+          <button class="primary" data-act="approve">Approve</button><button class="danger" data-act="reject">Reject</button></div>` : ''}
+        <div class="actions"><input type="file" name="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden aria-label="Badge for ${esc(c.name)}">
+          <button data-act="pick">${okUrl(c.logo_url) ? 'Replace badge' : 'Upload a badge'}</button>${c.logo_url ? '<button class="danger" data-act="clear">Remove</button>' : ''}</div></div>`;
     main.innerHTML = `
       <h1>Club badges</h1>${notice()}
       <p class="lede">Badges that clubs send in when they enter wait here until you approve them. Nothing is shown on the public site before that. You can also add a badge for any club yourself.</p>
       <div class="ci-stats"><span class="stat ${waiting ? 'note' : ''}"><b>${waiting}</b> waiting for approval</span><span class="stat"><b>${clubs.filter((c) => c.logo_url).length}</b> of ${clubs.length} clubs have a badge</span></div>
-      ${clubs.length ? `<div class="card table-scroll"><table class="admin"><thead><tr><th>Badge now</th><th>Club</th><th>Sent in by the club</th><th>Add or replace</th></tr></thead><tbody>${clubs.slice().sort((a, b) => (b.logo_pending ? 1 : 0) - (a.logo_pending ? 1 : 0) || a.name.localeCompare(b.name)).map(row).join('')}</tbody></table></div>` : '<p class="empty">No clubs have entered this tournament yet.</p>'}`;
+      <div class="toolbar no-print"><div class="field"><label>Find a club<input id="badge-find" placeholder="Start typing a club name" autocomplete="off"></label></div>
+        <label class="check" style="margin:0 0 8px"><input type="checkbox" id="badge-none"> Only clubs without a badge</label></div>
+      ${clubs.length ? `<div class="card badge-list">${clubs.slice().sort((a, b) => (b.logo_pending ? 1 : 0) - (a.logo_pending ? 1 : 0) || a.name.localeCompare(b.name)).map(row).join('')}</div>` : '<p class="empty">No clubs have entered this tournament yet.</p>'}`;
+    const filterBadges = () => { const f = document.getElementById('badge-find').value.trim().toLowerCase(), none = document.getElementById('badge-none').checked;
+      main.querySelectorAll('.badge-row').forEach((r) => { const c = clubs.find((x) => x.id === Number(r.dataset.id)); r.hidden = (f && !c.name.toLowerCase().includes(f)) || (none && !!c.logo_url && !c.logo_pending); }); };
+    document.getElementById('badge-find').addEventListener('input', filterBadges); document.getElementById('badge-none').addEventListener('change', filterBadges);
+    // choosing a file uploads it straight away
+    main.querySelector('.badge-list')?.addEventListener('change', async (e) => {
+      if (e.target.name !== 'file' || !e.target.files[0]) return;
+      const r = e.target.closest('.badge-row'), c = clubs.find((x) => x.id === Number(r.dataset.id)), f = e.target.files[0];
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }[f.type];
+      if (!ext || f.size > 2097152) { e.target.value = ''; return alertBox('Use a PNG, JPG, WebP or SVG image up to 2 MB.'); }
+      try { await setBadge(c, f, ext, f.type); flash = `Badge added for ${c.name}.`; await viewBadges(); } catch (err) { fail(err); }
+    });
     const setBadge = async (c, blob, ext, type) => {
       const path = `clubs/${c.id}-${Date.now()}.${ext}`;
       const up = await db.storage.from('logos').upload(path, blob, { contentType: type, upsert: false }); if (up.error) throw up.error;
       await q(db.from('clubs').update({ logo_url: db.storage.from('logos').getPublicUrl(path).data.publicUrl, logo_status: 'confirmed', logo_pending: null }).eq('id', c.id));
     };
-    main.querySelector('table.admin')?.addEventListener('click', async (e) => {
+    main.querySelector('.badge-list')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-act]'); if (!btn) return;
-      const tr = btn.closest('tr'), c = clubs.find((x) => x.id === Number(tr.dataset.id)), act = btn.dataset.act;
+      const tr = btn.closest('.badge-row'), c = clubs.find((x) => x.id === Number(tr.dataset.id)), act = btn.dataset.act;
+      if (act === 'pick') return tr.querySelector('[name=file]').click();
       try {
         if (act === 'approve') { btn.disabled = true;
           const dl = await db.storage.from('logo-uploads').download(c.logo_pending); if (dl.error) throw dl.error;
@@ -815,9 +833,6 @@
           await db.storage.from('logo-uploads').remove([c.logo_pending]); flash = `${c.name}'s badge is approved and now shows on the public site.`; }
         else if (act === 'reject') { if (!armed(btn)) return; await db.storage.from('logo-uploads').remove([c.logo_pending]);
           await q(db.from('clubs').update({ logo_pending: null, logo_status: c.logo_url ? 'confirmed' : 'none' }).eq('id', c.id)); flash = 'Badge rejected and deleted.'; }
-        else if (act === 'upload') { const f = tr.querySelector('[name=file]').files[0]; if (!f) return alertBox('Choose an image file first.');
-          const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/svg+xml': 'svg' }[f.type]; if (!ext || f.size > 2097152) return alertBox('Use a PNG, JPG, WebP or SVG image up to 2 MB.');
-          btn.disabled = true; await setBadge(c, f, ext, f.type); flash = `Badge added for ${c.name}.`; }
         else if (act === 'clear') { if (!armed(btn)) return; await q(db.from('clubs').update({ logo_url: null, logo_status: 'none' }).eq('id', c.id)); flash = `Badge removed for ${c.name}. It goes back to initials.`; }
         await viewBadges();
       } catch (err) { fail(err); }
