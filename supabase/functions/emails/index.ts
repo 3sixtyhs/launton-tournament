@@ -77,18 +77,19 @@ Deno.serve(async (req) => {
     const line = (r: any) => `<strong>${esc(r.name)}</strong>, ${esc(r.age_group)} (${esc(when(r))})`;
     const html = layout('We have your entry', `
       <p>Hi ${esc(firstName(rows[0].manager_name))},</p><p>Thanks for entering the ${esc(name)}.</p>
-      ${held.length ? `<p>We are holding ${held.length === 1 ? 'this place' : 'these places'} for you:</p>${list(held.map(line))}
-        <p><strong>To pay: ${esc(money(due))}</strong> (${held.length} ${held.length === 1 ? 'team' : 'teams'} at ${esc(money(fee?.price_pence ?? 0))} each). Your ${held.length === 1 ? 'place is' : 'places are'} confirmed as soon as you have paid.</p>
+      ${held.length ? `<p><strong>Your entry is not complete until you pay.</strong> We have reserved ${held.length === 1 ? 'this place' : 'these places'} for 45 minutes:</p>${list(held.map(line))}
+        <p><strong>To pay: ${esc(money(due))}</strong> (${held.length} ${held.length === 1 ? 'team' : 'teams'} at ${esc(money(fee?.price_pence ?? 0))} each). Your ${held.length === 1 ? 'place is' : 'places are'} confirmed as soon as you have paid. If you do not pay in that time the ${held.length === 1 ? 'place is' : 'places are'} released, and you would need to enter again.</p>
+        <p>If you have already paid, you can ignore this email. Your confirmation follows separately.</p>
         ${button(link, 'Pay by card')}` : ''}
       ${waiting.length ? `<p>${waiting.length === 1 ? 'This team is' : 'These teams are'} on the waiting list because the age group is full:</p>${list(waiting.map(line))}<p>There is nothing to pay for a waiting list team. We will email you if a place comes up.</p>` : ''}
       <p>You can come back to your entry page at any time to ${held.length ? 'pay or ' : ''}check your entry:<br><a href="${esc(link)}">${esc(link)}</a></p>
       <p>Please read the <a href="${SITE}#/rules">tournament rules</a> and the <a href="${SITE}#/refunds">refund policy</a>. If you have a question, reply to this email.</p>
       <p>Launton Youth FC</p>`, FOOT);
     const text = [`Hi ${firstName(rows[0].manager_name)},`, '', `Thanks for entering the ${name}.`, '',
-      ...(held.length ? ['Places held for you:', ...held.map((r: any) => `- ${r.name}, ${r.age_group} (${when(r)})`), '', `To pay: ${money(due)}. Your places are confirmed as soon as you have paid.`, `Pay by card: ${link}`, ''] : []),
+      ...(held.length ? ['Your entry is not complete until you pay. Reserved for 45 minutes:', ...held.map((r: any) => `- ${r.name}, ${r.age_group} (${when(r)})`), '', `To pay: ${money(due)}. Places are confirmed as soon as you have paid. If you do not pay in that time they are released and you would need to enter again.`, 'If you have already paid, you can ignore this email.', `Pay by card: ${link}`, ''] : []),
       ...(waiting.length ? ['On the waiting list (nothing to pay):', ...waiting.map((r: any) => `- ${r.name}, ${r.age_group}`), ''] : []),
       `Your entry page: ${link}`, `Rules: ${SITE}#/rules`, `Refund policy: ${SITE}#/refunds`, '', 'If you have a question, reply to this email.', '', 'Launton Youth FC'].join('\n');
-    const out = await send([{ to: rows[0].email, subject: held.length ? `Your ${tour?.year ?? ''} Launton tournament entry: ${money(due)} to pay`.replace('  ', ' ') : `Your ${tour?.year ?? ''} Launton tournament entry`.replace('  ', ' '), html, text }]);
+    const out = await send([{ to: rows[0].email, subject: held.length ? `Finish your ${tour?.year ?? ''} Launton tournament entry: ${money(due)} to pay`.replace('  ', ' ') : `Your ${tour?.year ?? ''} Launton tournament entry`.replace('  ', ' '), html, text }]);
     if (out.sent) await db.from('team_private').update({ entry_email_sent_at: new Date().toISOString() }).eq('entry_token', body.token);
     return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
   }
@@ -120,6 +121,40 @@ Deno.serve(async (req) => {
     const out = await send([{ to: rows[0].email, subject: `Payment received: ${rows.length === 1 ? rows[0].name + ' is' : 'your teams are'} confirmed for the Launton tournament`, html, text }]);
     if (out.sent) await db.from('team_private').update({ paid_email_sent_at: new Date().toISOString() }).in('team_id', rows.map((r: any) => r.team_id));
     return reply(out.sent ? { sent: true } : { error: out.error }, out.sent ? 200 : 502);
+  }
+
+  // ---- A sponsor has paid: only the payment function may ask for this
+  if (body.action === 'sponsor_paid') {
+    if (!bearer || bearer !== serverKey()) return reply({ error: 'Not allowed.' }, 403);
+    if (!UUID.test(String(body.token ?? ''))) return reply({ error: 'Not found.' }, 400);
+    const { data: sp } = await db.from('sponsor_private')
+      .select('sponsor_id, contact_name, email, phone, payment_status, amount_paid_pence, invoice_url, invoice_number, invoice_address, logo_path, sponsor:sponsors(name, kind, website, tournament_id, pitch:pitches(name), age_group:age_groups(name))').eq('pay_token', body.token).maybeSingle();
+    const spo: any = sp?.sponsor;
+    if (!sp || !spo || sp.payment_status !== 'paid') return reply({ error: 'Not found.' }, 404);
+    const { data: tour } = await db.from('tournaments').select('name').eq('id', spo.tournament_id).single();
+    const tname = tour?.name ?? 'Launton Youth FC Tournament', what = `${spo.kind === 'pitch' ? spo.pitch?.name : spo.age_group?.name} sponsorship`, amount = money(Number(sp.amount_paid_pence ?? 0));
+    const invLine = sp.invoice_url ? `Your paid invoice${sp.invoice_number ? ` (${esc(sp.invoice_number)})` : ''} is here: <a href="${esc(sp.invoice_url)}">view or download the invoice</a>. Stripe, our card payment provider, also emails you a copy.` : 'Stripe, our card payment provider, emails your paid invoice separately. If it has not arrived within the hour, reply to this email and we will send it.';
+    const msgs: { to: string; subject: string; html: string; text: string }[] = [];
+    if (sp.email) msgs.push({ to: String(sp.email), subject: `Thank you for sponsoring the Launton tournament: ${what}`,
+      html: layout('Thank you for your sponsorship', `<p>Hi ${esc(firstName(sp.contact_name ?? ''))},</p>
+        <p>Thank you. <strong>${esc(spo.name)}</strong> is now the sponsor of <strong>${esc(what.replace(/ sponsorship$/, ''))}</strong> at the ${esc(tname)}. We have received your payment of ${esc(amount)}.</p>
+        <p>${invLine}</p>
+        <p>${sp.logo_path ? 'We have your logo. It goes on the site once we have checked it, usually within a day or two.' : 'To get your logo on the site, reply to this email with it attached (PNG or JPG is best).'}${spo.website ? ` We will link it to ${esc(spo.website)}.` : ''}</p>
+        <p>Your business name is already showing on the <a href="${SITE}#/sponsors">sponsors page</a>. If anything needs changing, reply to this email.</p><p>Launton Youth FC</p>`, FOOT),
+      text: [`Hi ${firstName(sp.contact_name ?? '')},`, '', `Thank you. ${spo.name} is now the sponsor of ${what.replace(/ sponsorship$/, '')} at the ${tname}. We have received your payment of ${amount}.`, '',
+        sp.invoice_url ? `Your paid invoice: ${sp.invoice_url}` : 'Stripe, our card payment provider, emails your paid invoice separately.', '',
+        sp.logo_path ? 'We have your logo. It goes on the site once we have checked it.' : 'To get your logo on the site, reply to this email with it attached.', '', 'Launton Youth FC'].join('\n') });
+    const facts = [`<strong>Sponsoring:</strong> ${esc(what.replace(/ sponsorship$/, ''))}`, `<strong>Business:</strong> ${esc(spo.name)}${spo.website ? `, ${esc(spo.website)}` : ''}`,
+      `<strong>Contact:</strong> ${esc(sp.contact_name)}, <a href="mailto:${esc(sp.email)}">${esc(sp.email)}</a>${sp.phone ? `, ${esc(sp.phone)}` : ''}`, `<strong>Paid:</strong> ${esc(amount)} by card`,
+      ...(sp.invoice_url ? [`<strong>Invoice:</strong> <a href="${esc(sp.invoice_url)}">${esc(sp.invoice_number ?? 'view')}</a>`] : [])];
+    msgs.push({ to: REPLY_TO, subject: `New sponsor paid: ${spo.name}, ${what.replace(/ sponsorship$/, '')}`,
+      html: layout('A sponsor has paid', `<p>A sponsorship has been bought and paid for on the website.</p>${list(facts)}
+        <p>The business name is showing on the site now. ${sp.logo_path ? '<strong>They uploaded a logo, which needs approving</strong> on the Sponsors page in the admin area.' : 'They did not upload a logo, and have been asked to email one.'}</p>`, FOOT),
+      text: ['A sponsorship has been bought and paid for on the website.', '', `Sponsoring: ${what.replace(/ sponsorship$/, '')}`, `Business: ${spo.name}`, `Contact: ${sp.contact_name}, ${sp.email}${sp.phone ? ', ' + sp.phone : ''}`, `Paid: ${amount} by card`,
+        sp.invoice_url ? `Invoice: ${sp.invoice_url}` : '', '', sp.logo_path ? 'They uploaded a logo, which needs approving in the admin area.' : 'They did not upload a logo.'].join('\n') });
+    const out = await send(msgs);
+    await db.from('email_log').insert({ tournament_id: Number(spo.tournament_id), kind: 'sponsor', subject: `New sponsor paid: ${spo.name}`, audience: 'Sponsor and committee', recipients: out.sent, failed: out.failed, sent_by: 'website' });
+    return reply({ sent: out.sent, failed: out.failed });
   }
 
   // ---- A manager withdraws a team: the team is removed, then the committee, the treasurer and the manager are told

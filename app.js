@@ -324,7 +324,8 @@
         <label class="check"><input type="checkbox" name="eligible" required> I confirm my team is not an academy, development centre, JPL or MJPL team. These teams are not eligible to enter.</label>
         <label class="check"><input type="checkbox" name="terms" required> I have read the <a href="#/rules" target="_blank" rel="noopener">tournament rules</a> and the <a href="#/refunds" target="_blank" rel="noopener">refund policy</a>.</label>
         <p class="error" id="err" hidden role="alert"></p>
-        <button type="submit" class="btn" id="go">Enter</button>
+        <button type="submit" class="btn" id="go">Enter and pay</button>
+        <p class="small" style="margin:8px 0 0">Next you pay by card on Stripe\'s secure page. A place is only yours once it is paid for. Waiting list teams pay nothing now.</p>
         <p class="small">We use your details only to run the tournament and contact you about your entry.</p>
       </form>`;
     const form = document.getElementById('enter'), rows = document.getElementById('teams'), err = document.getElementById('err');
@@ -353,7 +354,7 @@
         p_mobile: fd.get('mobile'), p_eligible: fd.get('eligible') === 'on', p_teams });
       if (error) {
         err.textContent = error.code === 'P0001' ? error.message : 'Sorry, something went wrong and your entry was not saved. Please try again.';
-        err.hidden = false; go.disabled = false; go.textContent = 'Enter';
+        err.hidden = false; go.disabled = false; go.textContent = 'Enter and pay';
         return;
       }
       // Send the badge for the organisers to approve. The entry is already saved, so a failed upload is not an error.
@@ -369,7 +370,16 @@
       delete cache.teams;
       // Go to the manager's own entry page, where the places are listed and can be paid for
       if (data.entry_token) { store.set('lyfc-entry', data.entry_token);
-        fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'entry', token: data.entry_token }) }).catch(() => {}); history.replaceState(null, '', location.pathname + '?entry=' + data.entry_token + '#/entry'); await viewEntry(true); window.scrollTo(0, 0); return; }
+        fetch(cfg.supabaseUrl + '/functions/v1/emails', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ action: 'entry', token: data.entry_token }) }).catch(() => {}); history.replaceState(null, '', location.pathname + '?entry=' + data.entry_token + '#/entry');
+        // Straight to the payment page: a place is only reserved, not confirmed, until it is paid for
+        if (data.total_due_pence > 0) {
+          main.innerHTML = `<h1>Taking you to the payment page…</h1><div class="card"><p>Your entry is not complete until you pay <strong>${esc(fmtMoney(data.total_due_pence))}</strong>. You pay on Stripe's secure page.</p><p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now" disabled>Opening the payment page…</button></div>`;
+          window.scrollTo(0, 0);
+          const b = document.getElementById('pay-now'); b.addEventListener('click', () => payEntry(data.entry_token, b, document.getElementById('pay-err')));
+          await payEntry(data.entry_token, b, document.getElementById('pay-err'));
+          return;   // still here only if the payment page could not be opened: the button lets them try again
+        }
+        await viewEntry(true); window.scrollTo(0, 0); return; }
       main.innerHTML = '<h1>Entry received</h1><div class="card"><p>Thank you. The club will be in touch about payment.</p></div>';
       window.scrollTo(0, 0);
     });
@@ -391,7 +401,10 @@
     const bad = () => { main.innerHTML = '<h1>My entry</h1><div class="card"><p>We could not find that entry. Use the link from your confirmation, or email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p></div>'; };
     if (!/^[0-9a-f-]{36}$/i.test(token || '')) return bad();
     const { data: e, error } = await db.rpc('get_entry', { p_token: token });
+    if (!error && !e && store.get('lyfc-entry') === token) { store.set('lyfc-entry', null);
+      main.innerHTML = '<h1>My entry</h1><div class="card"><p><strong>This entry was not paid for in time, so the place has been released.</strong></p><p>Nothing has been charged. If you still want to play, please enter again.</p><a class="btn" href="#/enter">Enter a team</a></div>'; return; }
     if (error || !e) return bad();
+    const payBy = e.pay_by ? new Date(e.pay_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' }) : '';
     const { data: sheetData } = await db.rpc('get_team_sheets', { p_token: token });
     const sheets = (sheetData || []).filter((x) => x.status === 'pending' || x.status === 'confirmed');
     const openSheet = viewEntry.openSheet || null;
@@ -419,6 +432,7 @@
           <p class="small">Up to 8 players, and no more than 2 guests. Leave any spare rows empty. ${x.born_on_or_after ? `For ${esc(x.age_group)}, players must be born on or after <strong>${esc(ukDate(x.born_on_or_after))}</strong>.` : ''} The FAN is the player's FA number, shown on their registration in Whole Game System.</p>
           ${rows.map((p, i) => playerRow(x, p, i)).join('')}
           <label class="check"><input type="checkbox" name="declared"> I confirm these players are eligible for this age group, that any guest player has their own club's permission to play, and that each player's parent or carer knows these details are being given to Launton Youth FC for the tournament.</label>
+          <p class="small">Only the tournament organisers see these details. They are deleted within 14 days of the end of the tournament.</p>
           <p class="error" hidden role="alert"></p>
           <div class="share-row"><button type="submit" class="btn">Save team sheet</button><button type="button" class="btn secondary" data-sheet-cancel>Cancel</button></div>
           <p class="small" style="margin:0">Players' details are seen only by the tournament organisers. We use them to check eligibility and run the tournament, and delete them after it.</p>
@@ -426,7 +440,7 @@
     store.set('lyfc-entry', token);
     const link = location.origin + location.pathname + '?entry=' + token + '#/entry';
     const state = (t) => t.status === 'confirmed' ? '<span class="badge open">Confirmed</span>' : t.status === 'waiting_list' ? '<span class="badge low">Waiting list</span>' : t.status === 'withdrawn' ? '<span class="badge full">Withdrawn</span>'
-      : t.payment_status === 'paid' ? '<span class="badge open">Paid</span>' : '<span class="badge low">Place held, payment due</span>';
+      : t.payment_status === 'paid' ? '<span class="badge open">Paid</span>' : '<span class="badge low">Not confirmed, payment due</span>';
     const unpaid = e.teams.filter((t) => t.status === 'pending' && t.payment_status === 'unpaid');
     const waitingForStripe = backFromStripe && unpaid.length;
     main.innerHTML = `
@@ -450,7 +464,7 @@
           <div class="share-row"><button type="submit" class="btn danger-btn">Withdraw team</button><button type="button" class="btn secondary" data-withdraw-cancel>Keep my place</button></div>
         </form>` : `<div class="card withdraw-card"><p>${esc(wdTerms.why || 'This team cannot be withdrawn here.')}</p><button type="button" class="btn secondary" data-withdraw-cancel>Close</button></div>`) : ''}
       ${unpaid.length && !waitingForStripe ? `<div class="card pay-card"><h3>Amount due: ${esc(fmtMoney(e.total_due_pence))}</h3>
-          <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. Your ${unpaid.length === 1 ? 'place is' : 'places are'} held, and confirmed as soon as payment is received.</p>
+          <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. <strong>Your ${unpaid.length === 1 ? 'place is' : 'places are'} not confirmed until you pay.</strong> ${payBy ? `${unpaid.length === 1 ? 'It is' : 'They are'} reserved for you until ${esc(payBy)}. After that ${unpaid.length === 1 ? 'it is' : 'they are'} released and you would need to enter again.` : ''}</p>
           ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
             : '<p>Online entry has closed, so please email the committee about payment.</p>'}</div>` : ''}
       ${e.teams.some((t) => t.status === 'waiting_list') ? '<p class="small">Waiting list teams have nothing to pay now. We will be in touch if a place comes up.</p>' : ''}
@@ -515,13 +529,46 @@
     const byPitch = {}, byAg = {};
     sponsors.forEach((sp) => { if (sp.kind === 'pitch') byPitch[sp.pitch_id] = sp; if (sp.kind === 'age_group') byAg[sp.age_group_id] = sp; });
     const form = safeUrl(s.sponsor_form_url);
-    const cta = form ? `<a class="btn" href="${esc(form)}" target="_blank" rel="noopener">Become a sponsor</a>` : '';
-    const item = (label, sp) => `<li><span>${esc(label)}</span>${sp
+    const cta = form ? `<a class="btn secondary" href="${esc(form)}" target="_blank" rel="noopener">Use the enquiry form</a>` : '';
+    // pitches and age groups that are sold, or that someone is paying for right now
+    const { data: takenNow } = await db.rpc('sponsor_slots_taken', { p_tournament_id: s.id });
+    const busyP = new Set((takenNow && takenNow.pitches) || []), busyA = new Set((takenNow && takenNow.age_groups) || []);
+    const qs = new URLSearchParams(location.search), spToken = /^[0-9a-f-]{36}$/i.test(qs.get('sponsor') || '') ? qs.get('sponsor') : null;
+    let mine = null;
+    if (spToken) {
+      mine = (await db.rpc('get_sponsorship', { p_token: spToken })).data;
+      // just back from paying: the payment can take a few seconds to be confirmed
+      if (mine && mine.payment_status !== 'paid' && qs.get('paid') === '1' && (viewSponsors.tries = (viewSponsors.tries || 0) + 1) <= 10) setTimeout(() => { if (location.hash === '#/sponsors') viewSponsors(); }, 3000);
+      if (mine && mine.payment_status === 'paid') delete cache.sponsors;
+    }
+    const buying = viewSponsors.buying || null;   // { kind, id, label, price }
+    const item = (label, sp, kind, id, busy, price) => `<li><span>${esc(label)}</span>${sp
       ? `<span class="badge full">${sponsorName(sp) ? 'Sponsored by ' + esc(sponsorName(sp)) : 'Sold'}</span>`
-      : '<span class="badge open">Available</span>'}</li>`;
-    const pitchLeft = pitches.filter((p) => !byPitch[p.id]).length, agLeft = ags.filter((a) => !byAg[a.id]).length;
+      : busy ? '<span class="badge low">Reserved</span>'
+      : `<span><span class="badge open">Available</span> ${price > 0 ? `<button type="button" class="link" data-sponsor="${kind}:${id}" data-label="${esc(label)}" data-price="${price}">Sponsor this</button>` : ''}</span>`}</li>`;
+    const pitchLeft = pitches.filter((p) => !byPitch[p.id] && !busyP.has(p.id)).length, agLeft = ags.filter((a) => !byAg[a.id] && !busyA.has(a.id)).length;
+    const banner = mine ? (mine.payment_status === 'paid'
+      ? `<div class="notice" role="status"><strong>Thank you. ${esc(mine.name)} is now the sponsor of ${esc(mine.label)}.</strong> We received your payment of ${esc(fmtMoney(mine.amount_paid_pence || 0))} and have emailed you a confirmation. ${safeUrl(mine.invoice_url) ? `<a href="${esc(safeUrl(mine.invoice_url))}" target="_blank" rel="noopener">View or download your invoice</a>.` : 'Your invoice arrives by email from Stripe, our card payment provider.'} ${mine.has_logo ? '' : 'To add your logo, reply to the confirmation email with it attached.'}</div>`
+      : qs.get('paid') === '1' ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>'
+      : `<div class="card pay-card"><h3>${esc(mine.label)} is reserved for ${esc(mine.name)}</h3><p>It is not yours until it is paid for. The reservation lasts 45 minutes.</p><p class="error" id="sp-pay-err" hidden role="alert"></p><button type="button" class="btn" id="sp-pay">Pay by card</button></div>`) : (spToken && qs.get('paid') !== '1' ? '<p class="notice" role="status">That reservation has run out and nothing was charged. Please choose your sponsorship again.</p>' : '');
+    const buyForm = buying ? `<form class="card form pay-card" id="sponsor-form" novalidate>
+        <h3>Sponsor ${esc(buying.label)} · ${esc(fmtMoney(buying.price))}</h3>
+        <p class="small">Fill this in, then pay by card on Stripe's secure page. You are emailed a paid invoice straight away. ${esc(buying.label)} is only yours once it is paid for.</p>
+        <div class="grid cols-2">
+          <div class="field"><label>Business name (as you want it shown)<input name="name" required maxlength="80" autocomplete="organization"></label></div>
+          <div class="field"><label>Website (optional)<input name="website" type="url" placeholder="https://" maxlength="200"></label></div>
+          <div class="field"><label>Your name<input name="contact" required maxlength="80" autocomplete="name"></label></div>
+          <div class="field"><label>Email (the invoice goes here)<input name="email" type="email" required maxlength="120" autocomplete="email"></label></div>
+          <div class="field"><label>Phone (optional)<input name="phone" type="tel" maxlength="20" autocomplete="tel"></label></div>
+          <div class="field"><label>Logo (optional, PNG or JPG up to 2 MB)<input name="logo" type="file" accept="image/png,image/jpeg,image/webp"></label></div>
+        </div>
+        <p class="small">Your invoice address is taken on the payment page. Your logo goes on the site once the organisers have checked it.</p>
+        <p class="error" hidden role="alert"></p>
+        <div class="share-row"><button type="submit" class="btn">Continue to payment</button><button type="button" class="btn secondary" data-sponsor-cancel>Cancel</button></div>
+      </form>` : '';
     main.innerHTML = `
       <h1>Sponsor the tournament</h1>
+      ${banner}
       <p class="lede">Put your business in front of hundreds of visiting families, coaches and players over three days, and support grassroots football in Launton.</p>
       <div class="grid cols-2">
         <div class="card">
@@ -531,7 +578,7 @@
             <li>Your logo and website link on every page of this site.</li>
             <li>You are welcome to display your own banner beside your pitch.</li></ul>
           <p class="small" style="margin-top:10px">${pitchLeft} of ${pitches.length} available</p>
-          <ul class="avail">${pitches.map((p) => item(p.name, byPitch[p.id])).join('')}</ul>
+          <ul class="avail">${pitches.map((p) => item(p.name, byPitch[p.id], 'pitch', p.id, busyP.has(p.id), s.pitch_sponsor_pence)).join('')}</ul>
         </div>
         <div class="card">
           <h3>Age group sponsor · ${esc(fmtMoney(s.age_group_sponsor_pence))}</h3>
@@ -539,15 +586,53 @@
           <ul><li>Your name shown against that age group.</li>
             <li>Your logo and website link on every page of this site.</li></ul>
           <p class="small" style="margin-top:10px">${agLeft} of ${ags.length} available</p>
-          <ul class="avail">${ags.map((a) => item(a.name, byAg[a.id])).join('')}</ul>
+          <ul class="avail">${ags.map((a) => item(a.name, byAg[a.id], 'age_group', a.id, busyA.has(a.id), s.age_group_sponsor_pence)).join('')}</ul>
         </div>
       </div>
+      ${buyForm}
       <h2>How to sponsor</h2>
       <div class="card">
-        <p>Sponsorship is first come, first served. Tell us which pitch or age group you would like and send us your logo and website address.</p>
+        <p>Sponsorship is first come, first served. Choose <strong>Sponsor this</strong> next to any available pitch or age group, pay by card, and you are emailed a paid invoice straight away.</p>
+        <p class="small">Would you rather talk to us first, or pay another way? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
         <p>${cta}</p>
-        <p class="small">Or email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>
       </div>`;
+    const paySponsor = async (token, btn, err) => {
+      btn.disabled = true; const label = btn.textContent; btn.textContent = 'Opening the payment page…'; err.hidden = true;
+      try {
+        const res = await fetch(cfg.supabaseUrl + '/functions/v1/create-checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ sponsor_token: token }) });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && /^https:\/\/checkout\.stripe\.com\//.test(out.url || '')) { location.href = out.url; return; }
+        err.textContent = out.error || 'The payment page could not be opened. Please try again, or email committee@launtonfc.co.uk.';
+      } catch (x) { err.textContent = 'The payment page could not be opened. Please check your connection and try again.'; }
+      err.hidden = false; btn.disabled = false; btn.textContent = label;
+    };
+    const spPay = document.getElementById('sp-pay'); if (spPay) spPay.addEventListener('click', () => paySponsor(spToken, spPay, document.getElementById('sp-pay-err')));
+    main.onclick = (ev) => {
+      const pick = ev.target.closest('[data-sponsor]');
+      if (pick) { const [kind, id] = pick.dataset.sponsor.split(':'); viewSponsors.buying = { kind, id: Number(id), label: pick.dataset.label, price: Number(pick.dataset.price) };
+        viewSponsors().then(() => document.getElementById('sponsor-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
+      if (ev.target.closest('[data-sponsor-cancel]')) { viewSponsors.buying = null; viewSponsors(); }
+    };
+    main.onsubmit = async (ev) => {
+      const f = ev.target.closest('#sponsor-form'); if (!f) return;
+      ev.preventDefault();
+      const err = f.querySelector('.error'), btn = f.querySelector('button[type=submit]'); err.hidden = true;
+      if (!f.checkValidity()) { f.reportValidity(); return; }
+      const fd = new FormData(f);
+      btn.disabled = true; btn.textContent = 'Reserving…';
+      // the logo goes to a private folder for the organisers to check; a failed upload does not stop the sponsorship
+      let logoPath = null; const file = fd.get('logo');
+      const ext = file && file.size && { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[file.type];
+      if (ext && file.size <= 2097152 && window.crypto?.randomUUID) {
+        try { const path = `pending/${crypto.randomUUID()}.${ext}`; const up = await db.storage.from('logo-uploads').upload(path, file, { contentType: file.type, upsert: false }); if (!up.error) logoPath = path; } catch (x) { /* they can email it instead */ }
+      }
+      const { data, error } = await db.rpc('sponsor_reserve', { p_kind: buying.kind, p_target: buying.id, p_name: fd.get('name'), p_contact: fd.get('contact'), p_email: fd.get('email'),
+        p_phone: fd.get('phone'), p_website: fd.get('website'), p_address: null, p_logo_path: logoPath });
+      if (error || !data) { err.textContent = error && error.code === 'P0001' ? error.message : 'Sorry, something went wrong and nothing was reserved. Please try again.'; err.hidden = false; btn.disabled = false; btn.textContent = 'Continue to payment'; return; }
+      viewSponsors.buying = null;
+      history.replaceState(null, '', location.pathname + '?sponsor=' + data.pay_token + '#/sponsors');
+      await paySponsor(data.pay_token, btn, err);
+    };
   }
 
   // ---------- Sponsor strip on every page ----------

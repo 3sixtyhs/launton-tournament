@@ -101,7 +101,7 @@
         <td>${esc(p.manager_name)}<br><span class="small">${p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ''} ${esc(p.mobile)}</span></td>
         <td>${badge(t.status)}</td>
         <td>${squad[t.id] ? `<span class="badge confirmed">${squad[t.id]} ${squad[t.id] === 1 ? 'player' : 'players'}</span>` : needsSheet(t) ? '<span class="badge low">No team sheet</span>' : ''}</td>
-        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
+        <td>${badge(p.payment_status || 'unpaid')} ${esc(money(p.amount_paid_pence))}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'free' ? (t.is_host_team ? 'Launton team' : 'free entry') : p.payment_source)}</span>` : ''}${p.hold_expires_at && (p.payment_status || 'unpaid') === 'unpaid' && t.status === 'pending' ? `<br><span class="small">Reserved until ${timeOf(p.hold_expires_at)}, released if not paid</span>` : ''}${p.refund_status === 'due' ? `<br><span class="badge low">Refund due ${esc(money(p.refund_due_pence))}</span>` : p.refund_status === 'paid' ? `<br><span class="badge confirmed">Refunded ${esc(money(p.refund_due_pence))}</span>` : ''}${p.withdrawn_at ? `<br><span class="small">Withdrew ${esc(dayLabel(londonDate(new Date(p.withdrawn_at))))}${p.withdraw_reason ? ': ' + esc(p.withdraw_reason) : ''}</span>` : ''}</td>
         <td><div class="actions">${acts.join('')}</div></td></tr>`;
     };
     main.innerHTML = `
@@ -883,7 +883,7 @@
   let sheetFilter = 'all';
   async function viewSheets() {
     const [s, ags, teams, priv, players] = await Promise.all([
-      q(db.from('tournaments').select('year').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
+      q(db.from('tournaments').select('year,players_deleted_at').eq('id', TID).single()), q(db.from('age_groups').select('*').eq('tournament_id', TID).order('sort_order')),
       q(db.from('teams').select('id,name,status,age_group_id,club:clubs(name)').in('age_group_id', AGIDS).in('status', ['pending', 'confirmed']).order('name')),
       q(db.from('team_private').select('team_id,manager_name,email,mobile,sheet_submitted_at')), q(db.from('team_players').select('*').order('id'))]);
     const who = Object.fromEntries(priv.map((x) => [x.team_id, x]));
@@ -907,11 +907,21 @@
         <span class="stat">Show <select id="sheet-filter" style="min-height:32px;margin-left:6px"><option value="all" ${sheetFilter === 'all' ? 'selected' : ''}>all teams</option><option value="missing" ${sheetFilter === 'missing' ? 'selected' : ''}>missing only</option><option value="problems" ${sheetFilter === 'problems' ? 'selected' : ''}>age problems only</option></select></span>
         <button type="button" class="btn" id="sheet-print">Print</button></div>
       ${missing.length ? `<p><a class="btn secondary" href="#/messages" id="sheet-remind">${((n) => `Email the ${n} ${n === 1 ? 'manager' : 'managers'} with no team sheet`)(new Set(missing.map((t) => (who[t.id] || {}).email).filter(Boolean)).size)}</a></p>` : ''}
-      <p class="small">Players' details are children's personal data. Keep printouts at the control hub and shred them afterwards. Deleting a team removes its sheet.</p></div>
+      <p class="small">Players' details are children's personal data. Keep printouts at the control hub and shred them afterwards. Deleting a team removes its sheet.</p>
+      ${(() => { const last = ags.map((a) => a.match_date).filter(Boolean).sort().pop(), over = last && last < londonDate(new Date());
+        const auto = last ? dayLabel(londonDate(new Date(new Date(last + 'T12:00:00Z').getTime() + 15 * 86400000))) : '';
+        return `<div class="card ${over && players.length ? 'warn-card' : ''}"><h3>Deleting players' details</h3>
+          ${s.players_deleted_at ? `<p><strong>Players' details for this tournament were deleted on ${esc(dayLabel(londonDate(new Date(s.players_deleted_at))))}.</strong></p>` : ''}
+          <p class="small">${players.length ? `${players.length} players' details are held.` : 'No players\' details are held.'} ${s.players_deleted_at ? '' : (last ? `They are deleted automatically on ${esc(auto)}, 14 days after the last day of the tournament. You can delete them sooner here.` : '')} ${over && players.length ? '<strong>The tournament is over, so these can be deleted now.</strong>' : ''}</p>
+          ${players.length ? '<button type="button" class="danger" id="players-delete">Delete all players\' details now</button>' : ''}</div>`; })()}</div>
       ${ags.map((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && show(t)); if (!ts.length) return '';
         return `<h2>${esc(a.name)} <span class="small">born on or after ${cutoff(a) ? esc(uk(cutoff(a))) : 'not set'}</span></h2><div class="card sheet-group">${ts.sort((x, y) => (squad[x.id] ? 1 : 0) - (squad[y.id] ? 1 : 0) || x.name.localeCompare(y.name)).map((t) => teamBlock(t, a)).join('')}</div>`; }).join('') || '<p class="empty">Nothing to show.</p>'}`;
     document.getElementById('sheet-filter').addEventListener('change', (e) => { sheetFilter = e.target.value; viewSheets().catch(fail); });
     document.getElementById('sheet-print').addEventListener('click', () => window.print());
+    document.getElementById('players-delete')?.addEventListener('click', async (e) => {
+      if (!armed(e.target)) return;
+      try { const n = await q(db.rpc('delete_player_details', { p_tournament_id: TID })); flash = `${n} players' details deleted. This cannot be undone.`; await viewSheets(); } catch (err) { fail(err); }
+    });
     document.getElementById('sheet-remind')?.addEventListener('click', () => { msgPreset = { scope: 'nosheet', subject: 'Please send in your team sheet for the Launton tournament',
       message: 'Hello,\n\nWe do not have a team sheet yet for your team in the Launton Youth FC tournament.\n\nPlease open your entry page using the link in your entry email and fill it in: up to 8 players, with each player\'s name, FAN number and date of birth. No more than 2 can be guest players.\n\nIf you cannot find the link, reply to this email and we will send it again.\n\nThank you.' }; });
   }
@@ -1064,6 +1074,9 @@
     const usedP = new Set(sponsors.map((s) => s.pitch_id)), usedA = new Set(sponsors.map((s) => s.age_group_id));
     const what = (s) => s.kind === 'pitch' ? pitches.find((p) => p.id === s.pitch_id)?.name : s.kind === 'age_group' ? ags.find((a) => a.id === s.age_group_id)?.name : 'General';
     const logoSrc = (u) => (/^sponsors\/[\w.-]+$/.test(u || '') || /^https:\/\//.test(u || '') ? u : '');
+    // logos sponsors uploaded when they paid online: shown here from the private folder until approved
+    const pendingLogos = {};
+    await Promise.all(sponsors.filter((x) => x.sponsor_private?.logo_path).map(async (x) => { const r = await db.storage.from('logo-uploads').createSignedUrl(x.sponsor_private.logo_path, 900); if (!r.error) pendingLogos[x.id] = r.data.signedUrl; }));
     main.innerHTML = `
       <h1>Sponsors</h1>${notice()}
       <p class="lede">Only approved sponsors are shown on the public site.</p>
@@ -1086,10 +1099,15 @@
       ${sponsors.length ? `<div class="card table-scroll" style="margin-top:12px"><table class="admin"><thead><tr><th>Sponsoring</th><th>Business</th><th>Logo</th><th>Shown</th><th>Payment</th><th>Actions</th></tr></thead>
       <tbody>${sponsors.map((s) => { const p = s.sponsor_private || {}; return `<tr>
         <td>${esc(what(s))}</td><td><strong>${esc(s.name || 'Name not added')}</strong>${s.website ? `<br><span class="small">${esc(s.website)}</span>` : ''}</td>
-        <td>${logoSrc(s.logo_url) ? `<img class="logo-thumb" src="${esc(logoSrc(s.logo_url))}" alt="">` : '<span class="small">None</span>'}</td>
-        <td>${badge(s.status)}</td><td>${badge(p.payment_status || 'unpaid')}</td>
+        <td>${logoSrc(s.logo_url) ? `<img class="logo-thumb" src="${esc(logoSrc(s.logo_url))}" alt="">` : '<span class="small">None</span>'}
+          ${p.logo_path && pendingLogos[s.id] ? `<br><img class="logo-thumb" src="${esc(pendingLogos[s.id])}" alt=""><br><span class="badge low">Uploaded, needs approving</span>` : ''}</td>
+        <td>${badge(s.status)}</td><td>${badge(p.payment_status || 'unpaid')}${p.amount_paid_pence ? ' ' + esc(money(p.amount_paid_pence)) : ''}${p.payment_source ? `<br><span class="small">${esc(p.payment_source === 'stripe' ? 'card' : p.payment_source)}${p.paid_at ? ' ' + esc(dayLabel(londonDate(new Date(p.paid_at)))) : ''}</span>` : ''}
+          ${/^https:\/\/[\w.-]*stripe\.com\//.test(p.invoice_url || '') ? `<br><a class="small" href="${esc(p.invoice_url)}" target="_blank" rel="noopener">Invoice ${esc(p.invoice_number || '')}</a>` : ''}
+          ${p.hold_expires_at && (p.payment_status || 'unpaid') === 'unpaid' ? `<br><span class="small">Reserved until ${timeOf(p.hold_expires_at)}, released if not paid</span>` : ''}
+          ${p.contact_name || p.email ? `<br><span class="small">${esc([p.contact_name, p.email, p.phone].filter(Boolean).join(' · '))}</span>` : ''}</td>
         <td><div class="actions">
           <button data-act="${s.status === 'approved' ? 'hide' : 'approve'}" data-id="${s.id}" class="${s.status === 'approved' ? '' : 'primary'}">${s.status === 'approved' ? 'Hide' : 'Approve'}</button>
+          ${p.logo_path ? `<button class="primary" data-act="logo-ok" data-id="${s.id}">Approve logo</button><button data-act="logo-no" data-id="${s.id}">Reject logo</button>` : ''}
           ${p.payment_status === 'paid' ? '' : `<button data-act="paid" data-id="${s.id}">Mark paid</button>`}
           <button class="danger" data-act="delete" data-id="${s.id}">Delete</button></div></td></tr>`; }).join('')}</tbody></table></div>` : '<p class="empty">No sponsors yet.</p>'}`;
     document.getElementById('sp-form').addEventListener('submit', async (e) => {
@@ -1116,8 +1134,16 @@
     main.querySelector('table.admin')?.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-act]'); if (!btn) return;
       const id = Number(btn.dataset.id), act = btn.dataset.act;
-      if (act === 'delete' && !armed(btn)) return;
+      if ((act === 'delete' || act === 'logo-no') && !armed(btn)) return;
       try {
+        const row = sponsors.find((x) => x.id === id), lp = row?.sponsor_private?.logo_path;
+        if (act === 'logo-ok' && lp) { btn.disabled = true;
+          const dl = await db.storage.from('logo-uploads').download(lp); if (dl.error) throw dl.error;
+          const ext = lp.split('.').pop(), path = `sponsors/${Date.now()}-${(row.name || 'sponsor').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.${ext}`;
+          const up = await db.storage.from('logos').upload(path, dl.data, { contentType: dl.data.type || 'image/' + (ext === 'jpg' ? 'jpeg' : ext), upsert: false }); if (up.error) throw up.error;
+          await q(db.from('sponsors').update({ logo_url: db.storage.from('logos').getPublicUrl(path).data.publicUrl }).eq('id', id));
+          await q(db.from('sponsor_private').update({ logo_path: null }).eq('sponsor_id', id)); await db.storage.from('logo-uploads').remove([lp]); }
+        if (act === 'logo-no' && lp) { await q(db.from('sponsor_private').update({ logo_path: null }).eq('sponsor_id', id)); await db.storage.from('logo-uploads').remove([lp]); }
         if (act === 'approve') await q(db.from('sponsors').update({ status: 'approved' }).eq('id', id));
         if (act === 'hide') await q(db.from('sponsors').update({ status: 'pending' }).eq('id', id));
         if (act === 'paid') await q(db.from('sponsor_private').upsert({ sponsor_id: id, payment_status: 'paid', payment_source: 'manual' }));

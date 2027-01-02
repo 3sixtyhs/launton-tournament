@@ -22,15 +22,67 @@ Deno.serve(async (req) => {
   const SITE = SITES[req.headers.get('origin') ?? ''] ?? DEFAULT_SITE;
   const key = Deno.env.get('STRIPE_SECRET_KEY');
   if (!key) return reply({ error: 'Card payment is not set up yet.' }, 503);
-  let token = '';
-  try { token = String((await req.json()).token ?? ''); } catch (_) { /* handled below */ }
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) return reply({ error: 'Entry not found.' }, 400);
-
+  let token = '', sponsorToken = '';
+  try { const b = await req.json(); token = String(b.token ?? ''); sponsorToken = String(b.sponsor_token ?? ''); } catch (_) { /* handled below */ }
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
+  // The payment page closes after 31 minutes; the place is reserved a little longer so a payment can never arrive for a released place
+  const expiresAt = Math.floor(Date.now() / 1000) + 31 * 60, holdUntil = new Date(Date.now() + 45 * 60000).toISOString();
+  const openCheckout = async (form: URLSearchParams) => {
+    form.set('expires_at', String(expiresAt));
+    const res = await fetch('https://api.stripe.com/v1/checkout/sessions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
+    const session = await res.json();
+    if (!res.ok || !session.url) { console.error('stripe error', session?.error?.message); return null; }
+    return session;
+  };
+
+  // ---- A sponsor paying for a pitch or age group. Stripe makes a paid invoice and emails it to them.
+  if (sponsorToken) {
+    if (!UUID.test(sponsorToken)) return reply({ error: 'Sponsorship not found.' }, 400);
+    const { data: sp } = await db.from('sponsor_private')
+      .select('sponsor_id, email, payment_status, sponsor:sponsors(id, name, kind, status, tournament_id, pitch:pitches(name), age_group:age_groups(name))').eq('pay_token', sponsorToken).maybeSingle();
+    const spo: any = sp?.sponsor;
+    if (!sp || !spo) return reply({ error: 'That reservation has run out. Please choose your sponsorship again.' }, 404);
+    if (sp.payment_status !== 'unpaid') return reply({ error: 'This sponsorship has already been paid for.' }, 400);
+    const { data: tour } = await db.from('tournaments').select('name, pitch_sponsor_pence, age_group_sponsor_pence').eq('id', spo.tournament_id).single();
+    const price = spo.kind === 'pitch' ? tour?.pitch_sponsor_pence : spo.kind === 'age_group' ? tour?.age_group_sponsor_pence : 0;
+    if (!price || price <= 0) return reply({ error: 'This sponsorship cannot be bought online. Please email the committee.' }, 400);
+    const what = `${spo.kind === 'pitch' ? spo.pitch?.name : spo.age_group?.name} sponsorship`, tname = tour?.name ?? 'Launton Youth FC Tournament';
+    const form = new URLSearchParams();
+    form.set('mode', 'payment');
+    form.set('allowed_payment_method_types[0]', 'card');
+    form.set('success_url', `${SITE}?sponsor=${sponsorToken}&paid=1#/sponsors`);
+    form.set('cancel_url', `${SITE}?sponsor=${sponsorToken}#/sponsors`);
+    form.set('client_reference_id', sponsorToken);
+    form.set('metadata[sponsor_token]', sponsorToken);
+    form.set('payment_intent_data[metadata][sponsor_token]', sponsorToken);
+    form.set('payment_intent_data[description]', `${what}, ${tname}`);
+    form.set('billing_address_collection', 'required');
+    form.set('customer_creation', 'always');
+    if (sp.email) form.set('customer_email', sp.email);
+    form.set('invoice_creation[enabled]', 'true');
+    form.set('invoice_creation[invoice_data][description]', `${what}, ${tname}`);
+    form.set('invoice_creation[invoice_data][footer]', 'Launton Youth FC. Thank you for supporting grassroots football in Launton. Questions: committee@launtonfc.co.uk');
+    form.set('invoice_creation[invoice_data][custom_fields][0][name]', 'Business');
+    form.set('invoice_creation[invoice_data][custom_fields][0][value]', String(spo.name ?? '').slice(0, 140));
+    form.set('invoice_creation[invoice_data][metadata][sponsor_token]', sponsorToken);
+    form.set('line_items[0][quantity]', '1');
+    form.set('line_items[0][price_data][currency]', 'gbp');
+    form.set('line_items[0][price_data][unit_amount]', String(price));
+    form.set('line_items[0][price_data][product_data][name]', what);
+    form.set('line_items[0][price_data][product_data][description]', `${tname}, sponsor: ${String(spo.name ?? '').slice(0, 80)}`);
+    const session = await openCheckout(form);
+    if (!session) return reply({ error: 'The payment page could not be opened. Please try again.' }, 502);
+    await db.from('sponsor_private').update({ stripe_session_id: session.id, hold_expires_at: holdUntil }).eq('sponsor_id', sp.sponsor_id).eq('payment_status', 'unpaid');
+    return reply({ url: session.url });
+  }
+
+  if (!UUID.test(token)) return reply({ error: 'Entry not found.' }, 400);
   const { data: rows, error } = await db.from('team_private')
     .select('team_id, email, payment_status, team:teams(id, name, status, age_group:age_groups(name, tournament_id))').eq('entry_token', token);
   if (error) return reply({ error: 'Sorry, something went wrong.' }, 500);
   const due = (rows ?? []).filter((r: any) => r.team?.status === 'pending' && r.payment_status === 'unpaid');
+  if (!(rows ?? []).length) return reply({ error: 'This entry was not paid in time, so the place was released. Please enter again.' }, 404);
   if (!due.length) return reply({ error: 'There is nothing to pay on this entry.' }, 400);
   const tournamentId = (due[0] as any).team.age_group.tournament_id;
   const today = new Date().toISOString().slice(0, 10);
@@ -61,9 +113,11 @@ Deno.serve(async (req) => {
   form.set('metadata[team_ids]', due.map((r: any) => r.team_id).join(','));
   form.set('metadata[fee_pence]', String(fee.price_pence));
 
-  const res = await fetch('https://api.stripe.com/v1/checkout/sessions', { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body: form });
-  const session = await res.json();
-  if (!res.ok || !session.url) { console.error('stripe error', session?.error?.message); return reply({ error: 'The payment page could not be opened. Please try again.' }, 502); }
-  await db.from('team_private').update({ stripe_session_id: session.id }).in('team_id', due.map((r: any) => r.team_id));
+  const session = await openCheckout(form);
+  if (!session) return reply({ error: 'The payment page could not be opened. Please try again.' }, 502);
+  const ids = due.map((r: any) => r.team_id);
+  await db.from('team_private').update({ stripe_session_id: session.id }).in('team_id', ids);
+  // keep the reservation alive while the payment page is open (entries added by the organisers have no time limit)
+  await db.from('team_private').update({ hold_expires_at: holdUntil }).in('team_id', ids).not('hold_expires_at', 'is', null);
   return reply({ url: session.url });
 });

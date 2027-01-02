@@ -33,15 +33,43 @@ Deno.serve(async (req) => {
   if (event.type !== 'checkout.session.completed' && event.type !== 'checkout.session.async_payment_succeeded') return new Response('ignored', { status: 200 });
   const s = event.data.object;
   if (s.payment_status !== 'paid') return new Response('not paid yet', { status: 200 });
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
+
+  // ---- A sponsorship payment
+  const sponsorToken = s.metadata?.sponsor_token;
+  if (sponsorToken) {
+    // the paid invoice Stripe made for this payment, so our own email and the organisers' page can link to it
+    let invoiceUrl: string | null = null, invoiceNumber: string | null = null;
+    const sk = Deno.env.get('STRIPE_SECRET_KEY');
+    if (sk && typeof s.invoice === 'string') {
+      for (let i = 0; i < 2 && !invoiceUrl; i++) {
+        try { const r = await fetch(`https://api.stripe.com/v1/invoices/${s.invoice}`, { headers: { Authorization: `Bearer ${sk}` } });
+          const inv = await r.json(); if (r.ok) { invoiceUrl = inv.hosted_invoice_url ?? null; invoiceNumber = inv.number ?? null; } } catch (_) { /* the invoice still reaches them from Stripe */ }
+        if (!invoiceUrl && i === 0) await new Promise((ok) => setTimeout(ok, 2000));
+      }
+    }
+    const { data: sp, error: e1 } = await db.from('sponsor_private')
+      .update({ payment_status: 'paid', payment_source: 'stripe', amount_paid_pence: s.amount_total ?? null, paid_at: new Date().toISOString(), stripe_session_id: s.id,
+        stripe_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : null, invoice_url: invoiceUrl, invoice_number: invoiceNumber, hold_expires_at: null })
+      .eq('pay_token', sponsorToken).eq('payment_status', 'unpaid').select('sponsor_id');
+    if (e1) { console.error('sponsor update failed', e1.message); return new Response('database error', { status: 500 }); }
+    if ((sp ?? []).length) {
+      // paid for, so it shows on the site straight away (the name only; an uploaded logo waits for the organisers to approve it)
+      await db.from('sponsors').update({ status: 'approved' }).eq('id', (sp as any)[0].sponsor_id);
+      try { await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/emails`, { method: 'POST', headers: { Authorization: `Bearer ${serverKey()}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sponsor_paid', token: sponsorToken }) }); }
+      catch (e) { console.error('sponsor email failed', (e as Error).message); }
+    }
+    return new Response(JSON.stringify({ sponsor: (sp ?? []).length }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  }
+
   const token = s.metadata?.entry_token;
   const ids = String(s.metadata?.team_ids ?? '').split(',').map(Number).filter(Boolean);
   if (!token || !ids.length) return new Response('no entry reference', { status: 200 });
 
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
   const each = Math.round((s.amount_total ?? 0) / ids.length);
   // only the teams this payment was for, and only if they belong to this entry and are still unpaid
   const { data: paid, error } = await db.from('team_private')
-    .update({ payment_status: 'paid', payment_source: 'stripe', amount_paid_pence: each, paid_at: new Date().toISOString(), stripe_session_id: s.id, stripe_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : null })
+    .update({ payment_status: 'paid', payment_source: 'stripe', amount_paid_pence: each, paid_at: new Date().toISOString(), stripe_session_id: s.id, stripe_payment_intent: typeof s.payment_intent === 'string' ? s.payment_intent : null, hold_expires_at: null })
     .eq('entry_token', token).in('team_id', ids).eq('payment_status', 'unpaid').select('team_id');
   if (error) { console.error('update failed', error.message); return new Response('database error', { status: 500 }); }
   const paidIds = (paid ?? []).map((r: any) => r.team_id);
