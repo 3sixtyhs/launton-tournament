@@ -236,3 +236,6 @@ textarea { font: inherit; width: 100%; padding: 10px 12px; border: 1px solid var
 .cov-key .cov { display: inline-flex; width: 28px; margin: 0; }
 .need-line { margin: 0 0 8px; }
 .vol-names li .small { margin-left: 4px; }
+
+.pay-card { border-left: 4px solid var(--accent); }
+.pay-card .btn { font-size: 1.05rem; padding: 14px 24px; }

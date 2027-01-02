@@ -367,17 +367,55 @@
         } catch (e2) { /* the badge can be added later by the organisers */ }
       }
       delete cache.teams;
-      const held = data.teams.filter((t) => t.status === 'pending'), waiting = data.teams.filter((t) => t.status === 'waiting_list');
-      main.innerHTML = `
-        <h1>Entry received</h1>
-        ${held.length ? `<div class="card"><h3>Places held</h3><ul>${held.map((t) => `<li>${esc(t.name)}, ${esc(t.age_group)}</li>`).join('')}</ul>
-          <p><strong>Amount due: ${esc(fmtMoney(data.total_due_pence))}</strong></p>
-          <p>Online card payment is being set up. The club will email you with how to pay, and your place is confirmed once payment is received.</p></div>` : ''}
-        ${waiting.length ? `<h2>Waiting list</h2><div class="card"><ul>${waiting.map((t) => `<li>${esc(t.name)}, ${esc(t.age_group)}</li>`).join('')}</ul>
-          <p>These age groups are full. There is nothing to pay now. We will email you if a place becomes available.</p></div>` : ''}
-        <p style="margin-top:16px"><a href="#/age-groups">See all age groups</a></p>`;
+      // Go to the manager's own entry page, where the places are listed and can be paid for
+      if (data.entry_token) { store.set('lyfc-entry', data.entry_token); history.replaceState(null, '', location.pathname + '?entry=' + data.entry_token + '#/entry'); await viewEntry(true); window.scrollTo(0, 0); return; }
+      main.innerHTML = '<h1>Entry received</h1><div class="card"><p>Thank you. The club will be in touch about payment.</p></div>';
       window.scrollTo(0, 0);
     });
+  }
+
+  // ---------- My entry: what has been entered, and card payment ----------
+  async function payEntry(token, btn, err) {
+    btn.disabled = true; btn.textContent = 'Opening the payment page…'; err.hidden = true;
+    try {
+      const res = await fetch(cfg.supabaseUrl + '/functions/v1/create-checkout', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cfg.supabaseKey }, body: JSON.stringify({ token }) });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && /^https:\/\/checkout\.stripe\.com\//.test(out.url || '')) { location.href = out.url; return; }
+      err.textContent = out.error || 'The payment page could not be opened. Please try again, or email committee@launtonfc.co.uk.';
+    } catch (e) { err.textContent = 'The payment page could not be opened. Please check your connection and try again.'; }
+    err.hidden = false; btn.disabled = false; btn.textContent = 'Pay by card';
+  }
+  async function viewEntry(justEntered) {
+    const q = new URLSearchParams(location.search), token = q.get('entry') || store.get('lyfc-entry'), backFromStripe = q.get('paid') === '1';
+    const bad = () => { main.innerHTML = '<h1>My entry</h1><div class="card"><p>We could not find that entry. Use the link from your confirmation, or email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p></div>'; };
+    if (!/^[0-9a-f-]{36}$/i.test(token || '')) return bad();
+    const { data: e, error } = await db.rpc('get_entry', { p_token: token });
+    if (error || !e) return bad();
+    store.set('lyfc-entry', token);
+    const link = location.origin + location.pathname + '?entry=' + token + '#/entry';
+    const state = (t) => t.status === 'confirmed' ? '<span class="badge open">Confirmed</span>' : t.status === 'waiting_list' ? '<span class="badge low">Waiting list</span>' : t.status === 'withdrawn' ? '<span class="badge full">Withdrawn</span>'
+      : t.payment_status === 'paid' ? '<span class="badge open">Paid</span>' : '<span class="badge low">Place held, payment due</span>';
+    const unpaid = e.teams.filter((t) => t.status === 'pending' && t.payment_status === 'unpaid');
+    const waitingForStripe = backFromStripe && unpaid.length;
+    main.innerHTML = `
+      <h1>${justEntered ? 'Entry received' : 'My entry'}</h1>
+      <p class="lede">${esc(e.tournament)}</p>
+      ${backFromStripe && !unpaid.length ? '<p class="notice" role="status"><strong>Payment received. Thank you.</strong> Your places are confirmed and Stripe has emailed your receipt.</p>' : ''}
+      ${waitingForStripe ? '<p class="notice" role="status">Thank you. We are just waiting for the card payment to be confirmed. This page will update by itself.</p>' : ''}
+      <div class="card"><table><thead><tr><th>Team</th><th>Age group</th><th>When</th><th>Status</th></tr></thead>
+        <tbody>${e.teams.map((t) => `<tr><td><strong>${esc(t.name)}</strong></td><td>${esc(t.age_group)}</td><td>${t.match_date ? esc(fmtDate(t.match_date)) + (t.session === 'AM' ? ', morning' : ', afternoon') : ''}</td><td>${state(t)}</td></tr>`).join('')}</tbody></table></div>
+      ${unpaid.length && !waitingForStripe ? `<div class="card pay-card"><h3>Amount due: ${esc(fmtMoney(e.total_due_pence))}</h3>
+          <p>${unpaid.length} ${unpaid.length === 1 ? 'team' : 'teams'} at ${esc(fmtMoney(e.fee_pence))} each. Your ${unpaid.length === 1 ? 'place is' : 'places are'} held, and confirmed as soon as payment is received.</p>
+          ${e.can_pay ? '<p class="error" id="pay-err" hidden role="alert"></p><button type="button" class="btn" id="pay-now">Pay by card</button><p class="small" style="margin:8px 0 0">You pay on Stripe\'s secure page. We never see your card details.</p>'
+            : '<p>Online entry has closed, so please email the committee about payment.</p>'}</div>` : ''}
+      ${e.teams.some((t) => t.status === 'waiting_list') ? '<p class="small">Waiting list teams have nothing to pay now. We will be in touch if a place comes up.</p>' : ''}
+      <div class="card"><h3>Keep this link</h3><p class="small">It brings you back to this page to pay or check your entry. Anyone with the link can see this page, so only share it with people who need it.</p>
+        <p class="small" style="overflow-wrap:anywhere"><a href="${esc(link)}">${esc(link)}</a></p><button type="button" class="btn secondary" id="copy-entry">Copy link</button></div>
+      <p class="small">Questions? Email <a href="mailto:committee@launtonfc.co.uk">committee@launtonfc.co.uk</a>.</p>`;
+    document.getElementById('copy-entry').addEventListener('click', async (ev) => { try { await navigator.clipboard.writeText(link); ev.target.textContent = 'Copied'; } catch (x) { /* the link is on the page */ } });
+    const pay = document.getElementById('pay-now'); if (pay) pay.addEventListener('click', () => payEntry(token, pay, document.getElementById('pay-err')));
+    // Stripe confirms to us separately, usually within a few seconds: check again until it has
+    if (waitingForStripe) { const tries = Number(viewEntry.tries || 0); if (tries < 10) { viewEntry.tries = tries + 1; setTimeout(() => { if (location.hash.startsWith('#/entry')) viewEntry().catch(() => {}); }, 3000); } }
   }
 
   // ---------- Sponsors ----------
@@ -648,7 +686,7 @@
   async function viewRefunds() { const s = await getSettings(); main.innerHTML = window.LYFC_CONTENT.refunds(s); }
 
   // ---------- Router ----------
-  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
+  const routes = { '': ['home', viewHome], 'age-groups': ['age-groups', viewAgeGroups], fixtures: ['fixtures', viewFixtures], tables: ['tables', viewTables], enter: ['enter', viewEnter], 'my-team': ['my-team', viewMyTeam], sponsors: ['sponsors', viewSponsors], volunteer: ['volunteer', () => viewVolunteer()], report: ['report', viewReport], entry: ['enter', () => viewEntry()], rules: ['rules', viewRules], refunds: ['refunds', viewRefunds] };
   async function route(ev) {
     const key = location.hash.replace(/^#\/?/, '').split('?')[0];
     const [name, view] = routes[key] || routes[''];
