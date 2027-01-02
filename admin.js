@@ -1299,8 +1299,12 @@
     const [date, sess] = (fxSession || '|').split('|');
     const sAgs = ags.filter((a) => a.match_date === date && a.session === sess);
     const short = (n) => String(n || '').replace(/^Boys /i, 'B ').replace(/^Girls /i, 'G ');
-    const leagues = [];
+    const leagues = [], nextRound = {}; let threeGroups = false;
     sAgs.forEach((a) => { const ts = teams.filter((t) => t.age_group_id === a.id && t.group_id); const tables = T.computeTables(ts, matches, s);
+      // with three groups, the two best in each competition go straight to the semi-finals and the rest play a quarter-final
+      const qf = T.qualifiers(groups.filter((g) => g.age_group_id === a.id), tables);
+      if (qf.fill && qf.fill.CQ1) { threeGroups = true;
+        if (ts.length && Object.values(tables).some((rows) => rows.some((r) => r.played > 0))) Object.entries(qf.fill).forEach(([code, sides]) => sides.forEach((r) => { if (r) nextRound[r.team_id] = code[1] === 'S' ? 'SF' : 'QF'; })); }
       groups.filter((g) => g.age_group_id === a.id).forEach((g) => leagues.push({ title: `${a.name} ${g.name}`, ag: a.name, group: g.name, rows: tables[g.id] || [] })); });
     const pages = Math.max(1, Math.ceil(leagues.length / 6)); if (screenPage >= pages) screenPage = 0;
     const shown = leagues.slice(screenPage * 6, screenPage * 6 + 6);
@@ -1347,7 +1351,7 @@
       const gd = (n) => (n > 0 ? '+' + n : String(n));
       const league = (l) => `<section class="bs-card bs-league"><header><h2>${esc(l.ag)}</h2><span>${esc(l.group)}</span></header>
         <div class="bs-row bs-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>GD</span><span>Pts</span></div>
-        ${l.rows.length ? l.rows.map((r, i) => `<div class="bs-row ${i < 2 ? 'is-cup' : i < 4 ? 'is-plate' : ''}"><span class="bs-pos">${i + 1}</span><span class="bs-team">${crest(r.team_id)}<span class="bs-name">${esc(r.team_name)}</span></span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${gd(r.goal_difference)}</span><span class="bs-pts">${r.points}</span></div>`).join('')
+        ${l.rows.length ? l.rows.map((r, i) => `<div class="bs-row ${i < 2 ? 'is-cup' : i < 4 ? 'is-plate' : ''}"><span class="bs-pos">${i + 1}</span><span class="bs-team">${crest(r.team_id)}<span class="bs-name">${esc(r.team_name)}</span>${nextRound[r.team_id] ? `<em class="bs-tag ${nextRound[r.team_id] === 'SF' ? 'is-sf' : ''}">${nextRound[r.team_id]}</em>` : ''}</span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${gd(r.goal_difference)}</span><span class="bs-pts">${r.points}</span></div>`).join('')
           : '<p class="bs-empty">The draw has not been made yet.</p>'}</section>`;
       const upcoming = sMatches.filter((m) => m.status !== 'final' && m.home_team_id && m.away_team_id && new Date(m.kickoff).getTime() >= now.getTime() - 60000).slice(0, 4);
       const pName = (id) => pitches.find((x) => x.id === id)?.name || '';
@@ -1372,7 +1376,7 @@
             <section class="bs-card bs-qr"><img src="qr-site.svg" alt="QR code for tournament.launtonfc.co.uk"><div><h2>Scan for live scores</h2><p>Fixtures, tables and results on your phone</p><strong>tournament.launtonfc.co.uk</strong></div></section>
           </aside>
         </div>
-        <footer class="bs-foot"><span class="bs-key"><i class="k-cup"></i> Top two go to the Cup <i class="k-plate"></i> Third and fourth go to the Plate</span>
+        <footer class="bs-foot"><span class="bs-key"><i class="k-cup"></i> Top two go to the Cup <i class="k-plate"></i> Third and fourth go to the Plate${threeGroups ? ' <em class="bs-tag is-sf">SF</em> Best two in each go straight to the semi-finals <em class="bs-tag">QF</em> The rest play a quarter-final. As it stands.' : ''}</span>
           ${logos.length ? `<span class="bs-sponsors">${logos.map((x) => `<img src="${esc(x.logo_url)}" alt="${esc(x.name || '')}">`).join('')}</span>` : ''}</footer>
         ${controls}
       </div>`;

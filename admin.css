@@ -341,3 +341,6 @@ table.pk .pk-team { font-weight: 600; }
 .bs-sponsors { flex-wrap: nowrap; overflow: hidden; min-width: 0; }
 .bs-sponsors img { height: 3.6vh; max-width: 8vw; flex: 0 0 auto; }
 .bs-foot { min-width: 0; } .bs-key { white-space: nowrap; }
+.bs-tag { flex: 0 0 auto; font-style: normal; font-size: 0.68em; font-weight: 800; letter-spacing: 0.05em; padding: 0.12em 0.45em; border-radius: 0.4em; border: 1px solid rgba(255,255,255,0.45); color: rgba(255,255,255,0.85); line-height: 1.2; }
+.bs-tag.is-sf { background: #f7ec61; border-color: #f7ec61; color: #1f2650; }
+.bs-key .bs-tag { font-size: 0.8em; margin: 0 0.35em 0 0.9em; }
