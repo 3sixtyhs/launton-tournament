@@ -699,7 +699,7 @@
     main.innerHTML = `
       <div class="no-print">
       <h1>Volunteers and referees</h1>${notice()}
-      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Set the hours you need covered and how many people at a time. Volunteers put their own names down on the public page and can choose to do all of a slot or part of it, and the coloured bar shows where the gaps are. Slots with public sign-up switched off, such as referees, are filled in here by you. Three referees share each pair of pitches and take turns to rest, and the score cards show who has each game. Tick Qualified for paid referees: slots covering under 12s and older are flagged if a referee there is not qualified.</p>
+      <p class="lede">Build the rota, share the sign-up page, and see who is doing what. Set the hours you need covered and how many people at a time. Volunteers put their own names down on the public page and can choose to do all of a slot or part of it, and the coloured bar shows where the gaps are. Slots with public sign-up switched off, such as referees, are filled in here by you. Three referees share each pair of pitches: each referees two games in a row on the same pitch, then rests for one, and the score cards show who has each game. Tick Qualified for paid referees: slots covering under 12s and older are flagged if a referee there is not qualified.</p>
       <div class="ci-stats"><span class="stat"><b>${covered}</b> of ${shifts.length} slots fully covered</span><span class="stat ${shifts.length - covered ? 'bad' : ''}"><b>${shifts.length - covered}</b> with gaps</span>
         <span class="stat">Sign-up page: <a href="${esc(publicUrl)}" target="_blank" rel="noopener">${esc(publicUrl.replace(/^https?:\/\//, ''))}</a> <button type="button" class="link" id="vol-copy" style="padding:0;margin:0 0 0 6px">Copy link</button></span>
         <button type="button" class="btn" id="vol-print" ${shifts.length ? '' : 'disabled'}>Print rota</button></div>
@@ -872,13 +872,15 @@
     const pitchSponsor = (id) => sponsors.find((x) => x.kind === 'pitch' && x.pitch_id === id && x.status === 'approved' && x.name)?.name;
     // Referee for a game, from the rota: a Referee slot on that pitch covering the kick-off time
     const refSlots = await q(db.from('volunteer_shifts').select('shift_date,start_time,end_time,pitch_id,pitch_id_2,people:volunteer_signups(id,display_name,priv:volunteer_private(full_name))').eq('tournament_id', TID).ilike('role', 'referee%'));
-    // Referees on a slot take the games in turn: with three referees on two pitches each one referees two rounds and rests the third
     const refFor = (m) => { if (!m.kickoff) return ''; const hm = timeOf(m.kickoff);
       const slot = refSlots.find((x) => [x.pitch_id, x.pitch_id_2].includes(m.pitch_id) && x.shift_date === date && String(x.start_time).slice(0, 5) <= hm && hm < String(x.end_time).slice(0, 5) && x.people.length);
       if (!slot) return '';
       const ps = [slot.pitch_id, slot.pitch_id_2].filter(Boolean), people = slot.people.slice().sort((a, b) => a.id - b.id);
       const rounds = [...new Set(allMatches.filter((x) => agIds.has(x.age_group_id) && ps.includes(x.pitch_id) && x.kickoff).map((x) => x.kickoff))].sort();
-      const g = people[(rounds.indexOf(m.kickoff) * ps.length + ps.indexOf(m.pitch_id)) % people.length];
+      const r = rounds.indexOf(m.kickoff), j = ps.indexOf(m.pitch_id);
+      // Three referees on two pitches: each does two games running on the SAME pitch, then rests one game.
+      // The referee starting a pair of games takes the pitch the resting referee has just left.
+      const g = people.length === 3 && ps.length === 2 ? people[j === r % 2 ? r % 3 : (r + 2) % 3] : people[(r * ps.length + j) % people.length];
       return (Array.isArray(g.priv) ? g.priv[0] : g.priv)?.full_name || g.display_name; };
     const nameCell = (id, ph) => (teamName(id) ? `<span class="sc-name">${esc(teamName(id))}</span>` : `<span class="sc-name sc-write"><small>${esc(ph || 'Team')}</small></span>`);
     const card = (m) => `<div class="scorecard ${m.stage === 'group' ? 'is-group' : 'is-ko'}">
