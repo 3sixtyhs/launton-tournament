@@ -229,7 +229,7 @@ h2 .small { font-weight: 400; margin-left: 8px; }
 body.tt-on .site-header, body.tt-on .site-footer, body.tt-on #admin-nav { display: none !important; }
 body.tt-on { background: #000; overflow: hidden; }
 body.tt-on main, body.tt-on .wrap { max-width: none; padding: 0; margin: 0; }
-.tt { position: fixed; inset: 0; background: #000; color: #fff; font-family: 'VT323', 'Courier New', monospace; font-size: 1.75vw; line-height: 1.02; padding: 1.2vh 1.6vw; display: flex; flex-direction: column; text-transform: none; letter-spacing: 0.02em; overflow: hidden; }
+.tt { position: fixed; inset: 0; background: #000; color: #fff; font-family: 'VT323', 'Courier New', monospace; font-size: 1.6vw; line-height: 1.02; padding: 1.2vh 1.6vw; display: flex; flex-direction: column; text-transform: none; letter-spacing: 0.02em; overflow: hidden; }
 .tt h2 { font: inherit; margin: 0; }
 .tt-y { color: #ff0; } .tt-c { color: #0ff; } .tt-w { color: #fff; } .tt-g { color: #0f0; } .tt-r { color: #f00; }
 .tt-top { display: flex; justify-content: space-between; }
@@ -237,11 +237,11 @@ body.tt-on main, body.tt-on .wrap { max-width: none; padding: 0; margin: 0; }
 .tt-big { color: #0f0; font-size: 7.2vw; line-height: 0.72; transform: scaleY(1.25); transform-origin: bottom; letter-spacing: -0.02em; }
 .tt-sub { font-size: 2.1vw; line-height: 0.95; padding-bottom: 0.3vh; }
 .tt-page { margin-left: auto; text-align: right; font-size: 1.9vw; line-height: 0.95; }
-.tt-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 1.05fr; gap: 1.6vw; }
-.tt-leagues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 1.4vh 1.6vw; min-height: 0; }
+.tt-main { flex: 1; min-height: 0; display: grid; grid-template-columns: 2.7fr 1fr; gap: 2vw; }
+.tt-leagues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 0.8vh 2.4vw; min-height: 0; }
 .tt-league { min-width: 0; overflow: hidden; }
 .tt-league h2 { color: #ff0; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tt-row { display: grid; grid-template-columns: 1.1em minmax(0, 1fr) repeat(6, 1.25em) 1.9em; column-gap: 0.25em; white-space: nowrap; }
+.tt-row { display: grid; grid-template-columns: 1em minmax(0, 1fr) repeat(6, 1.15em) 1.7em; column-gap: 0.3em; white-space: nowrap; }
 .tt-row > span { text-align: right; }
 .tt-row > .tt-name { text-align: left; overflow: hidden; text-overflow: clip; }
 .tt-head { color: #fff; }
