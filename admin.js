@@ -122,7 +122,7 @@
         <form id="add-form" class="form"><div class="grid-form">
           <div class="field"><label>Age group<select name="ag" required>${ags.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join('')}</select></label></div>
           <div class="field"><label>Club name<input name="club" required maxlength="80"></label></div>
-          <div class="field"><label>Team name<input name="team" required maxlength="80"></label></div>
+          <div class="field"><label>Team name (for example Yellow; leave blank if the club has one team in the age group)<input name="team" maxlength="40"></label></div>
           <div class="field"><label>Manager's name<input name="manager" maxlength="80"></label></div>
           <div class="field"><label>Email<input name="email" type="email" maxlength="120"></label></div>
           <div class="field"><label>Mobile<input name="mobile" maxlength="20"></label></div>
@@ -157,10 +157,13 @@
       const fd = new FormData(e.target);
       try {
         const clubName = fd.get('club').trim();
-        let club = (await q(db.from('clubs').select('id').ilike('name', clubName.replace(/[%_]/g, '\\$&')).limit(1)))[0];
-        if (!club) club = await q(db.from('clubs').insert({ name: clubName }).select('id').single());
+        // match the club ignoring endings like FC, and name the team the standard way: club, team name, age group
+        let club = await q(db.rpc('find_club', { p_name: clubName }));
+        if (!club) club = await q(db.from('clubs').insert({ name: clubName }).select('id,name').single());
+        const agRow = ags.find((x) => x.id === Number(fd.get('ag')));
+        const fullName = await q(db.rpc('standard_team_name', { p_club: club.name, p_part: fd.get('team') || '', p_age_group: agRow ? agRow.name : '' }));
         const payChoice = fd.get('pay'), pay = payChoice === 'free_other' ? 'free' : payChoice;
-        const team = await q(db.from('teams').insert({ club_id: club.id, age_group_id: Number(fd.get('ag')), name: fd.get('team').trim(),
+        const team = await q(db.from('teams').insert({ club_id: club.id, age_group_id: Number(fd.get('ag')), name: fullName,
           status: pay === 'unpaid' ? 'pending' : 'confirmed', is_host_team: payChoice === 'free' }).select('id').single());
         const amount = fd.get('amount') ? Math.round(parseFloat(fd.get('amount')) * 100) : null;
         await q(db.from('team_private').insert({ team_id: team.id, manager_name: fd.get('manager') || null, email: (fd.get('email') || '').toLowerCase() || null,

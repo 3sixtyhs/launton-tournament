@@ -44,9 +44,11 @@
   const imgPath = (u) => (/^(?!.*\.\.)[\w./-]+\.(png|jpe?g|webp|svg)$/i.test(u || '') ? u : safeUrl(u));
   function crestMaker(teams, clubs) {
     const clubOf = {}; clubs.forEach((c) => { clubOf[c.id] = c; });
-    const byTeam = {}; teams.forEach((t) => { byTeam[t.id] = clubOf[t.club_id]; });
+    const byTeam = {}, nameOf = {}; teams.forEach((t) => { byTeam[t.id] = clubOf[t.club_id]; nameOf[t.id] = t.name || ''; });
     return (teamId) => { const c = byTeam[teamId]; if (!c) return '<span class="crest empty" aria-hidden="true"></span>';
-      const logo = imgPath(c.logo_url);
+      // Launton's own teams wear the club badge in their team colour: Launton Yellow, Launton Blue, Launton Green
+      const colour = /^launton\b/i.test(c.name) ? (nameOf[teamId].match(/\b(yellow|blue|green)s?\b/i) || [])[1] : null;
+      const logo = colour ? `badges/launton-${colour.toLowerCase()}.png` : imgPath(c.logo_url);
       if (logo) return `<img class="crest" src="${esc(logo)}" alt="" loading="lazy">`;
       const col = /^#[0-9a-f]{6}$/i.test(c.badge_colour || '') ? c.badge_colour : '#5b6776';
       return `<span class="crest" style="background:${col};color:${isLight(col) ? '#14202e' : '#fff'}" aria-hidden="true">${esc(initials(c.name))}</span>`; };
@@ -301,7 +303,8 @@
     }).join('');
     const teamRow = () => `<div class="team-row">
         <div class="field"><label>Age group<select name="age_group_id" required><option value="">Choose an age group</option>${options}</select></label></div>
-        <div class="field"><label>Team name<input name="team_name" required maxlength="80" placeholder="For example, Launton Lions"></label></div>
+        <div class="field"><label>Team name (only if your club has more than one team in this age group)<input name="team_name" maxlength="40" placeholder="For example, Yellow or Colts"></label>
+          <p class="small team-preview" aria-live="polite"></p></div>
         <button type="button" class="link remove" aria-label="Remove this team">Remove</button>
       </div>`;
     main.innerHTML = `
@@ -335,10 +338,21 @@
       rows.insertAdjacentHTML('beforeend', teamRow());
     });
     rows.addEventListener('click', (e) => { if (e.target.classList.contains('remove') && rows.children.length > 1) e.target.closest('.team-row').remove(); });
+    // Show each team's name as it will appear: club, team name, age group (the server applies the same rule when the entry is saved)
+    const clubKey = (n) => String(n || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\b(a f c|f c|afc|fc|football club)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    const stdName = (club, part, ag) => { let p = String(part || '').trim(); const c = String(club || '').trim();
+      if (c && p.toLowerCase().startsWith(c.toLowerCase())) p = p.slice(c.length).trim();
+      p = p.replace(/\b(boys|girls)?\s*(u|under)[\s-]*\d{1,2}('?s)?\b/gi, ' ').replace(/\b(a\.?f\.?c\.?|f\.?c\.?)(\s|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+      if (p) p = p[0].toUpperCase() + p.slice(1);
+      return `${[c, p].filter(Boolean).join(' ')} ${String(ag || '').replace(/^\s*boys\s+/i, '')}`.trim(); };
+    const preview = () => { const typed = form.querySelector('[name=club]').value, known = clubList.find((c) => clubKey(c.name) === clubKey(typed));
+      rows.querySelectorAll('.team-row').forEach((r) => { const ag = ags.find((x) => String(x.id) === r.querySelector('[name=age_group_id]').value), out = r.querySelector('.team-preview');
+        out.textContent = ag && typed.trim() ? `Will be shown as: ${stdName(known ? known.name : typed, r.querySelector('[name=team_name]').value, ag.name)}` : ''; }); };
+    form.addEventListener('input', preview); form.addEventListener('change', preview);
     // A club we already know keeps the badge it has, so there is nothing to upload
     const badgeNote = document.getElementById('badge-note'), badgeInput = form.querySelector('[name=badge]'), badgeHelp = badgeNote.textContent;
     form.querySelector('[name=club]').addEventListener('input', (e) => {
-      const known = clubList.find((c) => c.name.toLowerCase() === e.target.value.trim().toLowerCase()), logo = known && imgPath(known.logo_url);
+      const known = clubList.find((c) => clubKey(c.name) === clubKey(e.target.value)), logo = known && imgPath(known.logo_url);
       badgeInput.hidden = !!logo;
       if (logo) badgeNote.innerHTML = `<span class="badge-pick"><img src="${esc(logo)}" alt=""> We already have the badge for ${esc(known.name)}.</span>`; else badgeNote.textContent = badgeHelp;
     });
@@ -502,7 +516,7 @@
       if (ev.target.closest('[data-details-cancel]')) { viewEntry.editing = false; viewEntry(); }
       const rn = ev.target.closest('[data-rename]');
       if (rn) { const td = rn.closest('td');
-        td.innerHTML = `<form class="rename-form" data-team="${rn.dataset.rename}"><input name="name" required maxlength="80" value="${esc(rn.dataset.name)}" aria-label="Team name"><button type="submit" class="btn">Save</button><button type="button" class="btn secondary" data-rename-cancel>Cancel</button><p class="error" hidden role="alert"></p></form>`;
+        td.innerHTML = `<form class="rename-form" data-team="${rn.dataset.rename}"><input name="name" maxlength="80" value="${esc(rn.dataset.name)}" aria-label="Team name"><span class="small" style="flex-basis:100%">Change the team name part only, for example Yellow. The club and age group are added for you.</span><button type="submit" class="btn">Save</button><button type="button" class="btn secondary" data-rename-cancel>Cancel</button><p class="error" hidden role="alert"></p></form>`;
         td.querySelector('input').focus(); }
       if (ev.target.closest('[data-rename-cancel]')) viewEntry();
       if (open) { viewEntry.openSheet = Number(open.dataset.sheet); viewEntry().then(() => main.querySelector('.sheet-form')?.scrollIntoView({ block: 'start', behavior: 'smooth' })); }
