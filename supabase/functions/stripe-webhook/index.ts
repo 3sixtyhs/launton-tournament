@@ -15,6 +15,14 @@ async function verified(body: string, header: string | null, secret: string) {
   return sigs.some((s) => same(s, want));
 }
 
+// The server-side key: the long-standing variable if present, otherwise the first of the newer secret keys
+function serverKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'); if (legacy) return legacy;
+  try { const v = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? 'null');
+    if (v && typeof v === 'object') { const first: any = Array.isArray(v) ? v[0] : Object.values(v)[0]; return typeof first === 'string' ? first : (first?.api_key ?? first?.key ?? ''); } } catch (_) { /* fall through */ }
+  return '';
+}
+
 Deno.serve(async (req) => {
   if (req.method !== 'POST') return new Response('Method not allowed', { status: 405 });
   const secret = Deno.env.get('STRIPE_WEBHOOK_SECRET');
@@ -29,7 +37,7 @@ Deno.serve(async (req) => {
   const ids = String(s.metadata?.team_ids ?? '').split(',').map(Number).filter(Boolean);
   if (!token || !ids.length) return new Response('no entry reference', { status: 200 });
 
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
   const each = Math.round((s.amount_total ?? 0) / ids.length);
   // only the teams this payment was for, and only if they belong to this entry and are still unpaid
   const { data: paid, error } = await db.from('team_private')

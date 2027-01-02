@@ -6,6 +6,14 @@ const SITE = (Deno.env.get('SITE_URL') ?? 'https://3sixtyhs.github.io/launton-to
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
+// The server-side key: the long-standing variable if present, otherwise the first of the newer secret keys
+function serverKey(): string {
+  const legacy = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'); if (legacy) return legacy;
+  try { const v = JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? 'null');
+    if (v && typeof v === 'object') { const first: any = Array.isArray(v) ? v[0] : Object.values(v)[0]; return typeof first === 'string' ? first : (first?.api_key ?? first?.key ?? ''); } } catch (_) { /* fall through */ }
+  return '';
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return reply({ error: 'Method not allowed' }, 405);
@@ -15,7 +23,7 @@ Deno.serve(async (req) => {
   try { token = String((await req.json()).token ?? ''); } catch (_) { /* handled below */ }
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token)) return reply({ error: 'Entry not found.' }, 400);
 
-  const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+  const db = createClient(Deno.env.get('SUPABASE_URL')!, serverKey());
   const { data: rows, error } = await db.from('team_private')
     .select('team_id, email, payment_status, team:teams(id, name, status, age_group:age_groups(name, tournament_id))').eq('entry_token', token);
   if (error) return reply({ error: 'Sorry, something went wrong.' }, 500);
