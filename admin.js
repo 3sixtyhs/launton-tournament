@@ -1349,7 +1349,7 @@
         <div class="bs-row bs-head"><span></span><span></span><span>P</span><span>W</span><span>D</span><span>L</span><span>GD</span><span>Pts</span></div>
         ${l.rows.length ? l.rows.map((r, i) => `<div class="bs-row ${i < 2 ? 'is-cup' : i < 4 ? 'is-plate' : ''}"><span class="bs-pos">${i + 1}</span><span class="bs-team">${crest(r.team_id)}<span class="bs-name">${esc(r.team_name)}</span></span><span>${r.played}</span><span>${r.won}</span><span>${r.drawn}</span><span>${r.lost}</span><span>${gd(r.goal_difference)}</span><span class="bs-pts">${r.points}</span></div>`).join('')
           : '<p class="bs-empty">The draw has not been made yet.</p>'}</section>`;
-      const upcoming = sMatches.filter((m) => m.status !== 'final' && m.home_team_id && m.away_team_id && new Date(m.kickoff).getTime() >= now.getTime() - 60000).slice(0, 5);
+      const upcoming = sMatches.filter((m) => m.status !== 'final' && m.home_team_id && m.away_team_id && new Date(m.kickoff).getTime() >= now.getTime() - 60000).slice(0, 4);
       const pName = (id) => pitches.find((x) => x.id === id)?.name || '';
       const logos = sponsors.filter((x) => okUrl(x.logo_url)).slice(0, 8);
       main.innerHTML = `<div class="bs" id="tt">
@@ -1364,16 +1364,16 @@
           <div class="bs-leagues">${shown.length ? shown.map(league).join('') : '<p class="bs-empty">No leagues for this session yet.</p>'}</div>
           <aside class="bs-side">
             <section class="bs-card"><header><h2>Latest results</h2></header>
-              ${results.length ? results.slice(0, upcoming.length ? 6 : 9).map((m) => `<div class="bs-res"><span class="bs-name bs-h">${esc(nm(m.home_team_id, m.home_placeholder))}</span><b>${m.home_score}<i>-</i>${m.away_score}</b><span class="bs-name">${esc(nm(m.away_team_id, m.away_placeholder))}</span>
+              ${results.length ? results.slice(0, upcoming.length ? 4 : 7).map((m) => `<div class="bs-res"><span class="bs-name bs-h">${esc(nm(m.home_team_id, m.home_placeholder))}</span><b>${m.home_score}<i>-</i>${m.away_score}</b><span class="bs-name">${esc(nm(m.away_team_id, m.away_placeholder))}</span>
                 <em>${esc(m.match_code || short(ags.find((a) => a.id === m.age_group_id)?.name))}${m.home_pens != null && m.away_pens != null ? ` · ${m.home_pens}-${m.away_pens} on penalties` : ''}</em></div>`).join('') : '<p class="bs-empty">Results appear here as scores are entered.</p>'}
             </section>
             ${upcoming.length ? `<section class="bs-card bs-next"><header><h2>Coming up</h2></header>
               ${upcoming.map((m) => `<div class="bs-up"><time>${timeOf(m.kickoff)}</time><span class="bs-name">${esc(nm(m.home_team_id))} v ${esc(nm(m.away_team_id))}</span><em>${esc(pName(m.pitch_id))}</em></div>`).join('')}</section>` : ''}
+            <section class="bs-card bs-qr"><img src="qr-site.svg" alt="QR code for tournament.launtonfc.co.uk"><div><h2>Scan for live scores</h2><p>Fixtures, tables and results on your phone</p><strong>tournament.launtonfc.co.uk</strong></div></section>
           </aside>
         </div>
         <footer class="bs-foot"><span class="bs-key"><i class="k-cup"></i> Top two go to the Cup <i class="k-plate"></i> Third and fourth go to the Plate</span>
-          ${logos.length ? `<span class="bs-sponsors">${logos.map((x) => `<img src="${esc(x.logo_url)}" alt="${esc(x.name || '')}">`).join('')}</span>` : ''}
-          <span class="bs-url">Live scores: <strong>tournament.launtonfc.co.uk</strong></span></footer>
+          ${logos.length ? `<span class="bs-sponsors">${logos.map((x) => `<img src="${esc(x.logo_url)}" alt="${esc(x.name || '')}">`).join('')}</span>` : ''}</footer>
         ${controls}
       </div>`;
     }
